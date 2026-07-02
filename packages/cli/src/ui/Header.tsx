@@ -6,22 +6,41 @@ interface HeaderProps {
 }
 
 /**
- * 品牌 LOGO：code dog 文字 + 中文码狗。
+ * ASCII 艺术字体 LOGO。
  *
- * 三行结构：
- * - 第 1 行：英文 "code dog"（cyan 粗体）
- * - 第 2 行：中文 "码狗"（cyan）
- * - 第 3 行：副标题（dimColor）
+ * "code dog" 用 block 字体（6 行高），
+ * "码狗" 用 block 字体（5 行高）。
  */
 export function Header({ model }: HeaderProps): React.ReactElement {
   return (
     <Box flexDirection="column" marginBottom={1}>
-      <Text bold color="cyan">
-        code dog
-      </Text>
-      <Text color="cyan">码狗</Text>
-      <Text dimColor>Terminal AI coding assistant</Text>
-      <Text dimColor>model: {model}</Text>
+      <Text color="cyan">{CODE_DOG_LOGO}</Text>
+      <Text color="cyan">{MA_GOU_LOGO}</Text>
+      <Text dimColor>Terminal AI coding assistant · model: {model}</Text>
     </Box>
   );
 }
+
+/**
+ * "code dog" ASCII block 字体（6 行高）。
+ *
+ * 字符宽度：c(6) o(6) d(6) e(5) (1) d(6) o(6) g(6) = 48
+ */
+const CODE_DOG_LOGO = ` █████  █████  █████   ███  █████  █████
+██   ██ ██  ██ ██  ██ █  █ ██  ██ ██  ██
+██      ██  ██ ██  ██ █  █ ██  ██ ██  ██
+██      ██████ ██████ █  █ ██████ ██████
+██   ██ ██  ██ ██  ██ █  █ ██  ██ ██  ██
+ █████  ██  ██ ██  ██  ███  █████  ██  ██`;
+
+/**
+ * "码狗" ASCII block 字体（6 行高）。
+ *
+ * 用双字节字符的方块组合拼出中文。
+ */
+const MA_GOU_LOGO = ` ██████   ██████
+██    ██ ██    ██
+██ █  ██ ██    ██
+██ █████ ██    ██
+██ █  ██ ██    ██
+ ██████   ██████`;
