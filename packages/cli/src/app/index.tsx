@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { render, Box, Text, useApp } from 'ink';
-import type { ConversationMessage, ToolCall } from '@codedog/core';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { type ConversationMessage, type ToolCall, type ModelProfile, saveUserSettings } from '@codedog/core';
 import {
   Conversation,
   type SessionEntry,
@@ -35,6 +37,8 @@ function newConversation(cwd: string): Conversation {
   conv.appendSystem(buildSystemPrompt(cwd));
   return conv;
 }
+
+const userSettingsPath = join(homedir(), '.codedog', 'settings.json');
 
 export function App(): React.ReactElement {
   const { exit } = useApp();
@@ -195,6 +199,20 @@ export function App(): React.ReactElement {
           settingsRef.current.env.model = m;
           setModel(m);
         },
+        switchModelProfile: (profile: ModelProfile) => {
+          settingsRef.current.env.model = profile.model;
+          settingsRef.current.env.baseUrl = profile.baseUrl;
+          setModel(profile.model);
+          saveUserSettings(userSettingsPath, {
+            env: { model: profile.model, baseUrl: profile.baseUrl },
+          });
+          return { apiKeyMissing: profile.requiresApiKey && !settingsRef.current.env.apiKey };
+        },
+        setApiKey: (value: string) => {
+          settingsRef.current.env.apiKey = value;
+          saveUserSettings(userSettingsPath, { env: { apiKey: value } });
+        },
+        apiKey: settingsRef.current.env.apiKey,
         newConversation: () => {
           const conv = newConversation(process.cwd());
           conv.initMeta(model, process.cwd());
