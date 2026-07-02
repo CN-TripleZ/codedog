@@ -16,6 +16,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "pnpm -r test",
+    "docs": "node scripts/md-to-html.mjs",
     "clean": "pnpm -r exec rm -rf dist node_modules"
   },
   "devDependencies": {

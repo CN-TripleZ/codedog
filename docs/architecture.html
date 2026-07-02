@@ -1,0 +1,992 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>codedog 架构文档</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<style>
+:root {
+  --bg: #ffffff;
+  --fg: #1f2328;
+  --muted: #656d76;
+  --accent: #0969da;
+  --border: #d0d7de;
+  --code-bg: #f6f8fa;
+  --table-stripe: #f6f8fa;
+  --blockquote-bg: #f6f8fa;
+  --blockquote-border: #d0d7de;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117;
+    --fg: #e6edf3;
+    --muted: #8b949e;
+    --accent: #58a6ff;
+    --border: #30363d;
+    --code-bg: #161b22;
+    --table-stripe: #161b22;
+    --blockquote-bg: #161b22;
+    --blockquote-border: #30363d;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", Helvetica, Arial, sans-serif;
+  line-height: 1.7;
+  font-size: 16px;
+}
+.container {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 40px 24px 80px;
+}
+h1, h2, h3, h4, h5, h6 {
+  margin-top: 32px;
+  margin-bottom: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+h1 { font-size: 2em; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+h2 { font-size: 1.5em; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+h3 { font-size: 1.25em; }
+h4 { font-size: 1em; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code {
+  font-family: "SF Mono", Monaco, "Cascadia Code", Consolas, monospace;
+  font-size: 0.9em;
+  background: var(--code-bg);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.code-block {
+  background: var(--code-bg);
+  padding: 16px;
+  border-radius: 8px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  margin: 16px 0;
+}
+.code-block code {
+  background: none;
+  padding: 0;
+  font-size: 0.875em;
+  line-height: 1.5;
+}
+pre { margin: 0; }
+blockquote {
+  margin: 16px 0;
+  padding: 12px 16px;
+  background: var(--blockquote-bg);
+  border-left: 4px solid var(--blockquote-border);
+  border-radius: 4px;
+  color: var(--muted);
+}
+blockquote p { margin: 0; }
+table {
+  border-collapse: collapse;
+  margin: 16px 0;
+  width: 100%;
+  display: block;
+  overflow-x: auto;
+}
+th, td {
+  border: 1px solid var(--border);
+  padding: 8px 12px;
+  text-align: left;
+}
+th { background: var(--code-bg); font-weight: 600; }
+tbody tr:nth-child(even) { background: var(--table-stripe); }
+hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 32px 0;
+}
+ul, ol { padding-left: 28px; }
+li { margin: 4px 0; }
+p { margin: 12px 0; }
+.mermaid {
+  margin: 24px 0;
+  text-align: center;
+  background: var(--code-bg);
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.back-top {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  background: var(--accent);
+  color: #fff;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  font-size: 18px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+  transition: opacity 0.2s;
+}
+.back-top:hover { text-decoration: none; opacity: 0.9; }
+</style>
+</head>
+<body>
+<a href="#" class="back-top" title="回到顶部">↑</a>
+<div class="container">
+<h1 id="codedog-架构文档">codedog 架构文档</h1>
+<blockquote>本文帮助读者快速理解 codedog 项目的整体架构、模块职责与核心数据流。</blockquote>
+<blockquote>适合作为入门学习材料，配合源码阅读使用。</blockquote>
+<h2 id="目录">目录</h2>
+<ul>
+<li><a href="#1-项目定位" target="_blank">1. 项目定位</a></li>
+<li><a href="#2-技术栈" target="_blank">2. 技术栈</a></li>
+<li><a href="#3-仓库结构" target="_blank">3. 仓库结构</a></li>
+<li><a href="#4-三包分层架构" target="_blank">4. 三包分层架构</a></li>
+<li><a href="#5-核心数据流" target="_blank">5. 核心数据流</a></li>
+<li><a href="#6-核心模块详解" target="_blank">6. 核心模块详解</a></li>
+</ul>
+<p>  - <a href="#61-配置系统" target="_blank">6.1 配置系统</a></p>
+<p>  - <a href="#62-权限引擎" target="_blank">6.2 权限引擎</a></p>
+<p>  - <a href="#63-skill-扫描" target="_blank">6.3 Skill 扫描</a></p>
+<p>  - <a href="#64-工具协议" target="_blank">6.4 工具协议</a></p>
+<p>  - <a href="#65-模型客户端" target="_blank">6.5 模型客户端</a></p>
+<p>  - <a href="#66-对话上下文" target="_blank">6.6 对话上下文</a></p>
+<p>  - <a href="#67-会话持久化" target="_blank">6.7 会话持久化</a></p>
+<p>  - <a href="#68-agent-执行循环" target="_blank">6.8 Agent 执行循环</a></p>
+<p>  - <a href="#69-终端-ui" target="_blank">6.9 终端 UI</a></p>
+<p>  - <a href="#610-内置工具" target="_blank">6.10 内置工具</a></p>
+<ul>
+<li><a href="#7-slash-命令" target="_blank">7. Slash 命令</a></li>
+<li><a href="#8-关键设计决策" target="_blank">8. 关键设计决策</a></li>
+<li><a href="#9-已知限制与后续规划" target="_blank">9. 已知限制与后续规划</a></li>
+<li><a href="#10-本地开发指南" target="_blank">10. 本地开发指南</a></li>
+</ul>
+<hr>
+<h2 id="1-项目定位">1. 项目定位</h2>
+<p><strong>codedog</strong> 是一个终端原生的 AI 编码助手 CLI，参考 <a href="https://github.com/lessweb/deepcode-cli" target="_blank">deepcode-cli</a> 的功能形态，代码从零实现。</p>
+<p>核心能力：</p>
+<ul>
+<li>交互式终端对话（流式输出、多轮上下文）</li>
+<li>6 个内置工具（文件读写、Bash、搜索等）</li>
+<li>Agent Skills 多级扫描系统</li>
+<li>细粒度权限控制（allow / ask / deny）</li>
+<li>OpenAI 兼容 API（可配置切换 DeepSeek、通义、火山、Ollama 等）</li>
+<li>会话持久化与 <code>/resume</code> 恢复</li>
+</ul>
+<hr>
+<h2 id="2-技术栈">2. 技术栈</h2>
+<table><thead><tr><th>类别</th><th>技术</th><th>说明</th></tr></thead><tbody><tr><td>语言</td><td>TypeScript 5.x</td><td>严格模式</td></tr><tr><td>运行时</td><td>Node.js 22</td><td><code>.nvmrc</code> 锁定</td></tr><tr><td>包管理</td><td>pnpm 9 + workspace</td><td>Monorepo</td></tr><tr><td>终端 UI</td><td>React 18 + Ink 5</td><td>声明式终端渲染</td></tr><tr><td>HTTP</td><td>原生 <code>fetch</code></td><td>Node 22 内置，无额外依赖</td></tr><tr><td>测试</td><td>Vitest</td><td>（脚手架已配置，用例待补）</td></tr><tr><td>代码规范</td><td>ESLint 9 + Prettier 3</td><td></td></tr><tr><td>Git Hooks</td><td>Husky + lint-staged</td><td>（脚手架已配置）</td></tr></tbody></table>
+<hr>
+<h2 id="3-仓库结构">3. 仓库结构</h2>
+<pre class="code-block"><code class="language-">codedog/
+├── package.json              # 根包，dev 工具与脚本
+├── pnpm-workspace.yaml       # 声明 packages/* 为 workspace
+├── tsconfig.base.json        # 共享 TS 配置（ES2022 / NodeNext / strict / composite）
+├── .nvmrc                    # node 22
+├── .npmrc / .gitattributes / .prettierrc / eslint.config.mjs / .lintstagedrc
+├── packages/
+│   ├── core/                 # @codedog/core — 纯逻辑核心
+│   │   ├── src/
+│   │   │   ├── index.ts              # 统一 re-export
+│   │   │   ├── types/index.ts        # 全局类型定义
+│   │   │   ├── settings/index.ts     # 配置合并
+│   │   │   ├── permissions/index.ts  # 权限引擎
+│   │   │   ├── skills/index.ts       # Skill 解析
+│   │   │   └── tools/index.ts         # 工具协议
+│   │   ├── package.json
+│   │   └── tsconfig.json
+│   ├── sdk/                  # @codedog/sdk — 模型协议与编排
+│   │   ├── src/
+│   │   │   ├── index.ts              # 统一 re-export
+│   │   │   ├── client/index.ts       # OpenAI 兼容流式客户端
+│   │   │   ├── conversation/index.ts # 对话上下文
+│   │   │   ├── session/index.ts      # 会话磁盘持久化
+│   │   │   ├── loop/index.ts         # agent 执行循环
+│   │   │   └── tools/index.ts        # 工具注册表
+│   │   ├── package.json
+│   │   └── tsconfig.json
+│   └── cli/                  # @codedog/cli — 终端 UI 与入口
+│       ├── src/
+│       │   ├── index.ts              # re-export App/main
+│       │   ├── main.tsx              # 进程入口
+│       │   ├── app/index.tsx         # App 组件（主编排器）
+│       │   ├── settings/loader.ts    # 配置加载器
+│       │   ├── commands/router.ts    # slash 命令路由
+│       │   ├── tools/                # 6 个内置工具实现
+│       │   │   ├── index.ts          # 注册表初始化
+│       │   │   ├── read.ts
+│       │   │   ├── write-edit.ts
+│       │   │   ├── bash.ts
+│       │   │   ├── grep.ts
+│       │   │   └── glob.ts
+│       │   └── ui/                   # Ink 组件
+│       │       ├── Header.tsx        # 品牌 LOGO
+│       │       ├── MessageList.tsx   # 消息列表
+│       │       ├── PromptInput.tsx   # 输入框
+│       │       ├── StatusLine.tsx    # 状态栏
+│       │       ├── ToolConfirm.tsx   # 工具确认弹窗
+│       │       └── SessionPicker.tsx  # 会话选择器
+│       ├── bin/codedog.js           # shebang 入口
+│       ├── package.json
+│       └── tsconfig.json
+└── docs/
+    ├── architecture.md               # 本文
+    └── superpowers/specs/
+        └── 2026-07-01-codedog-cli-design.md  # 原始设计文档</code></pre>
+<hr>
+<h2 id="4-三包分层架构">4. 三包分层架构</h2>
+<h3 id="依赖方向">依赖方向</h3>
+<div class="mermaid">graph TD
+    CLI["@codedog/cli<br/>终端 UI + 入口 + 内置工具实现"]
+    SDK["@codedog/sdk<br/>模型协议 + 对话 + agent 循环 + 会话"]
+    CORE["@codedog/core<br/>类型 + 配置 + 权限 + Skill + 协议"]
+
+    CLI -->|depends on| SDK
+    SDK -->|depends on| CORE
+
+    style CLI fill:#4a9eff,color:#fff
+    style SDK fill:#f59e0b,color:#fff
+    style CORE fill:#10b981,color:#fff</div>
+<h3 id="包职责边界">包职责边界</h3>
+<table><thead><tr><th>包</th><th>职责</th><th>不做什么</th></tr></thead><tbody><tr><td><strong>core</strong></td><td>纯逻辑：类型定义、配置合并、权限求值、Skill 解析、工具协议</td><td>不做 IO，不依赖 React，不依赖 Node API</td></tr><tr><td><strong>sdk</strong></td><td>模型协议层与编排：HTTP 调用、流式解析、对话管理、agent 循环、工具调度、会话持久化</td><td>不做 UI，不依赖 React</td></tr><tr><td><strong>cli</strong></td><td>终端 UI 与入口：Ink 组件、命���路由、内置工具的具体 IO 实现、配置加载</td><td>不包含可被复用的纯逻辑</td></tr></tbody></table>
+<h3 id="为什么这样分">为什么这样分</h3>
+<ul>
+<li><strong>core 纯逻辑</strong>：无 IO 依赖，便于单元测试，未来可被 VSCode 扩展等其他宿主复用</li>
+<li><strong>sdk 独立</strong>：模型协议变更（如换 Anthropic）不影响 UI 与 core</li>
+<li><strong>cli 单入口</strong>：UI 与工具实现（IO 密集）绑定，生命周期一致</li>
+</ul>
+<hr>
+<h2 id="5-核心数据流">5. 核心数据流</h2>
+<p>从用户输入到 LLM 响应的完整链路：</p>
+<div class="mermaid">sequenceDiagram
+    participant U as 用户
+    participant P as PromptInput
+    participant A as App
+    participant L as runAgentLoop
+    participant S as streamChat
+    participant T as Tool
+
+    U->>P: 输入文本
+    P->>A: onSubmit(text)
+    A->>A: runCommand 检查 slash
+    alt slash 命令
+        A->>A: 执行命令 (/new /exit /resume 等)
+    else 普通对话
+        A->>A: conversation.appendUser(text)
+        A->>L: runAgentLoop(env, conv, tools, signal)
+        loop 最多 20 轮
+            L->>S: streamChat(env, messages)
+            S-->>L: { type: "text", delta }
+            L-->>A: yield text delta
+            A->>U: 流式渲染
+            S-->>L: { type: "tool_call", toolCall }
+            S-->>L: { type: "done" }
+            L->>A: yield tool_call_start
+            A->>U: 显示工具调用
+            alt 有 tool_calls
+                L->>A: onToolCall(toolCall)
+                A->>U: 弹 ToolConfirm
+                U->>A: allow / deny
+                A->>L: resolve(true/false)
+                alt allowed
+                    L->>T: tool.execute(params, ctx)
+                    T-->>L: ToolResult
+                    L->>A: yield tool_call_result
+                    L->>L: conversation.appendToolResult
+                else denied
+                    L->>L: 回填 "Permission denied"
+                end
+            else 无 tool_calls
+                L-->>A: yield done
+            end
+        end
+        A->>A: persistSession(conv)
+        A->>U: 等待下一轮输入
+    end</div>
+<h3 id="关键设计点">关键设计点</h3>
+<ul>
+<li><strong>Agent 循环是异步生成器</strong>：UI 通过 <code>for await</code> 消费事件，天然支持流式中断</li>
+<li><strong><code>AbortSignal</code> 贯穿</strong>：从 App 传到 <code>streamChat</code> 的 fetch 和 <code>ToolContext</code>，Esc 键触发 <code>abortRef.current.abort()</code></li>
+<li><strong>工具结果以 JSON 字符串回填</strong>：作为 <code>role: 'tool'</code> 消息，让 LLM 自行决定下一步</li>
+<li><strong>持久化在 <code>finally</code> 中</strong>：失败被静默吞掉，不阻塞对话</li>
+</ul>
+<hr>
+<h2 id="6-核心模块详解">6. 核心模块详解</h2>
+<h3 id="6-1-配置系统">6.1 配置系统</h3>
+<p><strong>文件</strong>：<code>packages/core/src/settings/index.ts</code> + <code>packages/cli/src/settings/loader.ts</code></p>
+<h4 id="多级合并-优先级从低到高">多级合并（优先级从低到高）</h4>
+<div class="mermaid">graph TD
+    DEF["DEFAULT_SETTINGS<br/>model=deepseek-chat<br/>baseUrl=api.deepseek.com"]
+    USER["~/.codedog/settings.json<br/>(用户级)"]
+    PROJ["&lt;project&gt;/.codedog/settings.json<br/>(项目级)"]
+    ENV["环境变量<br/>CODEDOG_API_KEY/MODEL/BASE_URL"]
+    RESULT["ResolvedSettings<br/>(最终合并结果)"]
+
+    DEF -->|deepMerge| USER
+    USER -->|deepMerge| PROJ
+    PROJ -->|env override| ENV
+    ENV --> RESULT
+
+    style DEF fill:#9ca3af,color:#fff
+    style USER fill:#3b82f6,color:#fff
+    style PROJ fill:#3b82f6,color:#fff
+    style ENV fill:#ef4444,color:#fff
+    style RESULT fill:#10b981,color:#fff</div>
+<ol>
+<li><code>DEFAULT_SETTINGS</code>（model=<code>deepseek-chat</code>，baseUrl=<code>https://api.deepseek.com</code>）</li>
+<li><code>~/.codedog/settings.json</code>（用户级）</li>
+<li><code><project>/.codedog/settings.json</code>（项目级）</li>
+<li>环境变量：<code>CODEDOG_API_KEY</code> / <code>CODEDOG_MODEL</code> / <code>CODEDOG_BASE_URL</code></li>
+</ol>
+<h4 id="配置结构">配置结构</h4>
+<pre class="code-block"><code class="language-typescript">// 用户级 settings.json
+interface UserSettings {
+  env?: { model?: string; baseUrl?: string; apiKey?: string };
+  permissions?: { rules?: PermissionRule[]; defaultAction?: PermissionAction };
+  skills?: { extraPaths?: string[] };
+}
+
+// 合并后
+interface ResolvedSettings {
+  env: EnvConfig;
+  permissions: PermissionPolicy;
+  skills: { extraPaths: string[] };
+}</code></pre>
+<h4 id="合并规则">合并规则</h4>
+<p><code>deepMerge(base, override)</code>：</p>
+<ul>
+<li>对象 → 递归合并</li>
+<li>数组 → 后者整体替换（不拼接）</li>
+<li>基本类型 → 后者覆盖</li>
+<li><code>undefined</code> / <code>null</code> → 不覆盖</li>
+</ul>
+<h4 id="配置文件示例">配置文件示例</h4>
+<pre class="code-block"><code class="language-json">{
+  "env": {
+    "model": "deepseek-chat",
+    "baseUrl": "https://api.deepseek.com",
+    "apiKey": "sk-xxx"
+  },
+  "permissions": {
+    "rules": [
+      { "tool": "Read:*", "action": "allow" },
+      { "tool": "Bash:*", "action": "ask" }
+    ],
+    "defaultAction": "ask"
+  }
+}</code></pre>
+<hr>
+<h3 id="6-2-权限引擎">6.2 权限引擎</h3>
+<p><strong>文件</strong>：<code>packages/core/src/permissions/index.ts</code></p>
+<h4 id="策略模型">策略模型</h4>
+<pre class="code-block"><code class="language-typescript">type PermissionAction = 'allow' | 'ask' | 'deny';
+
+interface PermissionRule {
+  tool: string;          // glob 匹配，如 "Bash:*"、"Read:*"
+  action: PermissionAction;
+}
+
+interface PermissionPolicy {
+  rules: PermissionRule[];
+  defaultAction: PermissionAction;
+}</code></pre>
+<h4 id="求值逻辑">求值逻辑</h4>
+<div class="mermaid">flowchart TD
+    START(["工具调用: toolName"]) --> LOOP{"遍历 rules"}
+    LOOP -->|匹配| MATCH{"matchTool(pattern, toolName)?"}
+    MATCH -->|是| ACTION["返回 rule.action"]
+    MATCH -->|否| NEXT["下一条 rule"]
+    NEXT --> LOOP
+    LOOP -->|遍历完| DEFAULT["返回 defaultAction"]
+    ACTION --> UI{"action?"}
+    DEFAULT --> UI
+    UI -->|allow| EXEC["自动执行"]
+    UI -->|ask| CONFIRM["弹 ToolConfirm 确认"]
+    UI -->|deny| REJECT["回填拒绝"]
+
+    style START fill:#3b82f6,color:#fff
+    style EXEC fill:#10b981,color:#fff
+    style CONFIRM fill:#f59e0b,color:#fff
+    style REJECT fill:#ef4444,color:#fff</div>
+<pre class="code-block"><code class="language-typescript">function resolvePermission(policy, toolName): PermissionAction</code></pre>
+<p>按 <code>rules</code> 数组顺序匹配第一个命中的规则，否则返回 <code>defaultAction</code>。</p>
+<h4 id="默认策略">默认策略</h4>
+<table><thead><tr><th>工具</th><th>默认权限</th><th>含义</th></tr></thead><tbody><tr><td>Read / Grep / Glob</td><td><code>allow</code></td><td>只读工具自动执行</td></tr><tr><td>Write / Edit / Bash</td><td><code>ask</code></td><td>写操作弹确认框</td></tr><tr><td>其他</td><td><code>ask</code></td><td>未知工具默认询问</td></tr></tbody></table>
+<h4 id="ui-交互">UI 交互</h4>
+<p>当 action 为 <code>ask</code> 时，<code>App</code> 通过 <code>handleToolConfirm</code> 回调弹出 <code><ToolConfirm></code> 组件，用户选 y/n。</p>
+<blockquote><strong>注意</strong>：当前 MVP 实现中，所有工具统一通过 <code>onToolCall</code> 回调走 UI 确认。<code>resolvePermission</code> 与 <code>DEFAULT_PERMISSION_POLICY</code> 已定义但尚未接入主流程，后续会按规则自动放行 <code>allow</code> 的工具。</blockquote>
+<hr>
+<h3 id="6-3-skill-扫描">6.3 Skill 扫描</h3>
+<p><strong>文件</strong>：<code>packages/core/src/skills/index.ts</code></p>
+<h4 id="扫描路径-优先级从高到低">扫描路径（优先级从高到低）</h4>
+<div class="mermaid">graph TD
+    P1["./.codedog/skills/<br/>(项目级, codedog 原生)"]
+    P2["./.agents/skills/<br/>(项目级, 跨客户端)"]
+    P3["~/.codedog/skills/<br/>(用户级, codedog 原生)"]
+    P4["~/.agents/skills/<br/>(用户级, 跨客户端)"]
+
+    P1 --> SCAN["扫描 .md 文件"]
+    P2 --> SCAN
+    P3 --> SCAN
+    P4 --> SCAN
+
+    SCAN --> PARSE["parseSkill(content, path, source)<br/>解析 frontmatter + body"]
+    PARSE --> DEDUP["deduplicateSkills()<br/>同名按优先级保留高者"]
+    DEDUP --> RESULT["Skill[]<br/>(去重后的最终列表)"]
+
+    style P1 fill:#10b981,color:#fff
+    style P2 fill:#3b82f6,color:#fff
+    style P3 fill:#f59e0b,color:#fff
+    style P4 fill:#9ca3af,color:#fff
+    style RESULT fill:#10b981,color:#fff</div>
+<table><thead><tr><th>作用域</th><th>路径</th><th>说明</th></tr></thead><tbody><tr><td>项目级</td><td><code>./.codedog/skills/</code></td><td>codedog 原生</td></tr><tr><td>项目级</td><td><code>./.agents/skills/</code></td><td>跨客户端互通</td></tr><tr><td>用户级</td><td><code>~/.codedog/skills/</code></td><td>codedog 原生</td></tr><tr><td>用户级</td><td><code>~/.agents/skills/</code></td><td>跨客户端互通</td></tr></tbody></table>
+<h4 id="skill-文件格式">Skill 文件格式</h4>
+<p>Markdown + YAML frontmatter：</p>
+<pre class="code-block"><code class="language-markdown">---
+name: my-skill
+description: 描述何时使用
+trigger: keyword_or_regex
+---
+
+Skill 内容（指令文本）</code></pre>
+<h4 id="解析函数">解析函数</h4>
+<pre class="code-block"><code class="language-typescript">function parseSkill(content: string, filePath: string, source: SkillSource): Skill | null
+function deduplicateSkills(skills: Skill[]): Skill[]</code></pre>
+<p><code>parseSkill</code> 是纯字符串处理，不读文件系统。文件遍历由调用方（cli 层）完成。</p>
+<blockquote><strong>注意</strong>：当前 <code>/skills</code> 命令仅打印占位文案，文件遍历 IO 部分待实现。</blockquote>
+<hr>
+<h3 id="6-4-工具协议">6.4 工具协议</h3>
+<p><strong>文件</strong>：<code>packages/core/src/tools/index.ts</code></p>
+<h4 id="接口定义">接口定义</h4>
+<div class="mermaid">classDiagram
+    class ToolDefinition {
+        +name: string
+        +description: string
+        +inputSchema: JsonSchema
+        +execute(params, ctx) Promise~ToolResult~
+    }
+
+    class ToolContext {
+        +workingDirectory: string
+        +permission: PermissionAction
+        +abortSignal: AbortSignal
+    }
+
+    class ToolResult~T~ {
+        +ok: boolean
+        +data: T
+        +error: string
+    }
+
+    class ToolRegistry {
+        -tools: Map
+        +register(tool) void
+        +get(name) ToolDefinition
+        +list() ToolDefinition[]
+        +toFunctionSpecs() FunctionSpec[]
+    }
+
+    ToolDefinition ..> ToolContext
+    ToolDefinition ..> ToolResult
+    ToolRegistry o-- ToolDefinition</div>
+<pre class="code-block"><code class="language-typescript">interface ToolDefinition&lt;TParams, TResult&gt; {
+  name: string;                    // 全局唯一，如 "Read"、"Bash"
+  description: string;             // 给 LLM 的描述
+  inputSchema: JsonSchema;         // 参数 JSON Schema
+  execute(params: TParams, ctx: ToolContext): Promise&lt;ToolResult&lt;TResult&gt;&gt;;
+}
+
+interface ToolContext {
+  workingDirectory: string;
+  permission: PermissionAction;
+  abortSignal: AbortSignal;
+}
+
+type ToolResult&lt;T&gt; =
+  | { ok: true; data: T }
+  | { ok: false; error: string };</code></pre>
+<h4 id="openai-格式转换">OpenAI 格式转换</h4>
+<pre class="code-block"><code class="language-typescript">function toFunctionSpec(tool: ToolDefinition) {
+  return {
+    type: 'function',
+    function: { name, description, parameters: inputSchema },
+  };
+}</code></pre>
+<h4 id="工具注册表-sdk-层">工具注册表（sdk 层）</h4>
+<p><strong>文件</strong>：<code>packages/sdk/src/tools/index.ts</code></p>
+<pre class="code-block"><code class="language-typescript">class ToolRegistry {
+  register(tool): void          // 重名抛错
+  get(name): ToolDefinition | undefined
+  list(): ToolDefinition[]
+  toFunctionSpecs(): FunctionSpec[]   // 批量转 OpenAI 格式
+}</code></pre>
+<hr>
+<h3 id="6-5-模型客户端">6.5 模型客户端</h3>
+<p><strong>文件</strong>：<code>packages/sdk/src/client/index.ts</code></p>
+<h4 id="调用端点">调用端点</h4>
+<p><code>POST {baseUrl}/v1/chat/completions</code>，OpenAI 兼容协议。</p>
+<h4 id="流式实现">流式实现</h4>
+<div class="mermaid">sequenceDiagram
+    participant L as runAgentLoop
+    participant S as streamChat
+    participant F as fetch / SSE
+    participant API as OpenAI API
+
+    L->>S: streamChat(env, params)
+    S->>F: fetch(POST /v1/chat/completions, stream:true)
+    F->>API: HTTP Request
+    API-->>F: SSE stream (data: ...)
+
+    loop SSE 读取
+        F-->>S: chunk
+        S->>S: 按 \n 分割 buffer
+        S->>S: 解析 data: 行
+        alt [DONE]
+            S-->>L: flush 累积的 tool_calls
+            S-->>L: yield { type: "done" }
+        else delta.content
+            S-->>L: yield { type: "text", delta }
+        else delta.tool_calls
+            S->>S: 按 index 累积 name + arguments
+        end
+    end
+
+    Note over S,L: 生成器结束</div>
+<pre class="code-block"><code class="language-typescript">async function* streamChat(env: EnvConfig, params: ChatParams): AsyncIterable&lt;ChatChunk&gt;</code></pre>
+<p><strong>SSE 解析逻辑</strong>：</p>
+<ol>
+<li>按 <code>\n</code> 分割 buffer</li>
+<li>每行以 <code>data:</code> 开头的提取数据部分</li>
+<li><code>[DONE]</code> 标志结束</li>
+<li>JSON 解析 delta：</li>
+</ol>
+<p>   - <code>delta.content</code> → yield <code>{ type: 'text', delta }</code></p>
+<p>   - <code>delta.tool_calls</code> → 按 index 累积 name 与 arguments，结束时 flush</p>
+<h4 id="chunk-类型">Chunk 类型</h4>
+<pre class="code-block"><code class="language-typescript">type ChatChunk =
+  | { type: 'text'; delta: string }
+  | { type: 'tool_call'; toolCall: ToolCall }
+  | { type: 'done'; finishReason: string };</code></pre>
+<h4 id="容错">容错</h4>
+<ul>
+<li><code>safeParseArgs</code>：JSON 解析失败时回退为 <code>{ _raw: args }</code></li>
+<li>非 2xx 响应抛错（由调用方 catch）</li>
+</ul>
+<hr>
+<h3 id="6-6-对话上下文">6.6 对话上下文</h3>
+<p><strong>文件</strong>：<code>packages/sdk/src/conversation/index.ts</code></p>
+<h4 id="conversation-类">Conversation 类</h4>
+<pre class="code-block"><code class="language-typescript">class Conversation {
+  messages: ConversationMessage[];   // 消息序列
+  meta: SessionMeta;                 // 会话元信息
+
+  appendSystem(text): void
+  appendUser(text): void
+  appendAssistant(content, toolCalls?): void
+  appendToolResult(callId, result): void
+
+  toJSON(): SessionSnapshot          // 序列化
+  static fromJSON(snapshot): Conversation   // 反序列化
+
+  toApiMessages(): object[]          // 转 OpenAI 格式
+  estimateTokens(): number           // 字符数 / 4 粗估
+}</code></pre>
+<h4 id="sessionmeta">SessionMeta</h4>
+<pre class="code-block"><code class="language-typescript">interface SessionMeta {
+  id: string;          // randomUUID
+  createdAt: number;
+  updatedAt: number;
+  model: string;
+  cwd: string;
+}</code></pre>
+<h4 id="openai-格式转换">OpenAI 格式转换</h4>
+<p><code>toApiMessages()</code> 将内部消息转为 OpenAI API 格式：</p>
+<ul>
+<li><code>toolCalls</code> → <code>tool_calls</code> 数组</li>
+<li><code>toolCallId</code> → <code>tool_call_id</code> 字段</li>
+</ul>
+<hr>
+<h3 id="6-7-会话持久化">6.7 会话持久化</h3>
+<p><strong>文件</strong>：<code>packages/sdk/src/session/index.ts</code></p>
+<h4 id="sessionstore-类">SessionStore 类</h4>
+<pre class="code-block"><code class="language-typescript">class SessionStore {
+  constructor(rootDir?: string)   // 默认 ~/.codedog/sessions
+
+  async save(snapshot: SessionSnapshot): Promise&lt;string&gt;   // 返回文件路径
+  async list(): Promise&lt;SessionEntry[]&gt;                     // 按 updatedAt 降序
+  async load(id: string): Promise&lt;SessionSnapshot | undefined&gt;
+  async delete(id: string): Promise&lt;boolean&gt;
+}</code></pre>
+<h4 id="文件格式">文件格式</h4>
+<ul>
+<li><strong>路径</strong>：<code>~/.codedog/sessions/<ISO时间戳>-<短ID>.json</code></li>
+<li><strong>内容</strong>：<code>SessionSnapshot</code>（meta + messages）</li>
+</ul>
+<h4 id="sessionentry-列表项">SessionEntry（列表项）</h4>
+<pre class="code-block"><code class="language-typescript">interface SessionEntry {
+  id: string;
+  filePath: string;
+  fileName: string;
+  meta: SessionMeta;
+  preview: string;       // 第一条用户消息前 60 字符
+  messageCount: number;
+}</code></pre>
+<h4 id="调用点">调用点</h4>
+<div class="mermaid">sequenceDiagram
+    participant A as App
+    participant S as SessionStore
+    participant FS as ~/.codedog/sessions/
+
+    Note over A: 每轮 agent 结束 (finally 块)
+    A->>S: save(conv.toJSON())
+    S->>FS: writeFile(<时间>-<短ID>.json)
+    FS-->>S: ok
+    S-->>A: 返回文件路径
+
+    Note over A: /resume 命令
+    A->>S: list()
+    S->>FS: readdir + 解析每个 .json
+    FS-->>S: SessionEntry[] (降序)
+    S-->>A: 返回列表
+    A->>A: 渲染 SessionPicker
+    Note over A: 用户选择
+    A->>S: load(id)
+    S->>FS: readFile(filePath)
+    FS-->>S: SessionSnapshot
+    S-->>A: 返回快照
+    A->>A: Conversation.fromJSON(snapshot)
+
+    Note over A: /sessions 命令
+    A->>S: list()
+    S-->>A: SessionEntry[]
+    A->>A: console.log 打印摘要</div>
+<ul>
+<li><strong>保存</strong>：<code>App.runAgent</code> 的 <code>finally</code> 块，每轮对话结束自动保存</li>
+<li><strong>恢复</strong>：<code>/resume</code> → <code>handleResume</code> → <code><SessionPicker></code> → <code>handleSelectSession</code></li>
+<li><strong>列出</strong>：<code>/sessions</code> → <code>handleListSessions</code> 直接打印</li>
+</ul>
+<hr>
+<h3 id="6-8-agent-执行循环">6.8 Agent 执行循环</h3>
+<p><strong>文件</strong>：<code>packages/sdk/src/loop/index.ts</code></p>
+<h4 id="函数签名">函数签名</h4>
+<pre class="code-block"><code class="language-typescript">async function* runAgentLoop(opts: AgentLoopOptions): AsyncIterable&lt;AgentEvent&gt;</code></pre>
+<h4 id="循环逻辑">循环逻辑</h4>
+<div class="mermaid">flowchart TD
+    START(["runAgentLoop(opts)"]) --> INIT["i = 0"]
+    INIT --> CHECK{i < 20?}
+    CHECK -->|否| EXIT(["yield done, 退出"])
+    CHECK -->|是| ABORT{signal.aborted?}
+    ABORT -->|是| EXIT
+    ABORT -->|否| STREAM["streamChat(env, messages, tools)"]
+
+    STREAM --> ACCUM["累积 text delta + tool_calls"]
+    ACCUM --> APPEND["conversation.appendAssistant(text, toolCalls)"]
+
+    APPEND --> HAS_TOOLS{toolCalls.length > 0?}
+    HAS_TOOLS -->|否| EXIT
+    HAS_TOOLS -->|是| FOREACH["对每个 toolCall"]
+
+    FOREACH --> GET_TOOL{tools.get(name)?}
+    GET_TOOL -->|未找到| ERR1["回填 Tool not found"]
+    GET_TOOL -->|找到| CONFIRM["onToolCall(toolCall)<br/>→ UI 确认"]
+
+    CONFIRM --> ALLOWED{allowed?}
+    ALLOWED -->|否| DENY["回填 Permission denied"]
+    ALLOWED -->|是| EXEC["tool.execute(params, ctx)"]
+
+    EXEC --> RESULT{result.ok?}
+    RESULT -->|是| OK["回填 result.data"]
+    RESULT -->|否| ERR2["回填 result.error"]
+
+    ERR1 --> NEXT_TOOL
+    DENY --> NEXT_TOOL
+    OK --> NEXT_TOOL
+    ERR2 --> NEXT_TOOL
+
+    NEXT_TOOL{还有 toolCall?}
+    NEXT_TOOL -->|是| FOREACH
+    NEXT_TOOL -->|否| INC["i++"]
+    INC --> CHECK
+
+    style START fill:#3b82f6,color:#fff
+    style EXIT fill:#ef4444,color:#fff
+    style STREAM fill:#8b5cf6,color:#fff
+    style EXEC fill:#10b981,color:#fff
+    style CONFIRM fill:#f59e0b,color:#fff</div>
+<pre class="code-block"><code class="language-">for (i = 0; i &lt; 20; i++) {
+  1. streamChat(conversation) — 流式获取响应
+  2. 累积 text delta + tool_calls
+  3. conversation.appendAssistant(text, toolCalls)
+  4. if (toolCalls.length === 0) → yield done, return
+  5. for each toolCall:
+     - 权限确认 (onToolCall 回调)
+     - 执行 tool.execute()
+     - conversation.appendToolResult(callId, result)
+  6. 继续下一轮（LLM 看到 tool 结果继续生成）
+}</code></pre>
+<h4 id="agentevent-类型">AgentEvent 类型</h4>
+<pre class="code-block"><code class="language-typescript">type AgentEvent =
+  | { type: 'text'; delta: string }
+  | { type: 'tool_call_start'; toolCall: ToolCall }
+  | { type: 'tool_call_result'; toolCall: ToolCall; result: string; isError: boolean }
+  | { type: 'done' };</code></pre>
+<h4 id="关键设计">关键设计</h4>
+<ul>
+<li><strong>异步生成器</strong>：UI 通过 <code>for await</code> 消费，天然支持流式</li>
+<li><strong>MAX_ITERATIONS = 20</strong>：防止死循环</li>
+<li><strong>onToolCall 回调</strong>：UI 层返回 <code>Promise<boolean></code> 桥接同步的工具执行与异步的用户确认</li>
+</ul>
+<hr>
+<h3 id="6-9-终端-ui">6.9 终端 UI</h3>
+<p><strong>文件</strong>：<code>packages/cli/src/app/index.tsx</code> + <code>packages/cli/src/ui/</code></p>
+<h4 id="app-状态机">App 状态机</h4>
+<div class="mermaid">stateDiagram-v2
+    [*] --> idle
+    idle --> running: submit 用户输入
+    running --> streaming: 收到 text delta
+    streaming --> running: 收到 tool_call
+    running --> confirming: onToolCall 回调
+    confirming --> running: 用户 allow/deny
+    running --> idle: agent done
+    streaming --> idle: agent done
+    idle --> resuming: /resume 命令
+    resuming --> idle: 选择会话 / 取消
+    idle --> [*]: /exit 或 Ctrl+C</div>
+<pre class="code-block"><code class="language-typescript">type Phase = 'idle' | 'running' | 'confirming' | 'streaming' | 'resuming';</code></pre>
+<table><thead><tr><th>状态</th><th>含义</th><th>触发转移</th></tr></thead><tbody><tr><td>idle</td><td>等待用户输入</td><td>submit → running</td></tr><tr><td>running</td><td>agent 循环中，无流式文本</td><td>text chunk → streaming；done → idle</td></tr><tr><td>streaming</td><td>流式接收 LLM 文本</td><td>tool_call → running；done → idle</td></tr><tr><td>confirming</td><td>等待用户确认工具执行</td><td>allow/deny → running</td></tr><tr><td>resuming</td><td>显示 SessionPicker</td><td>select/cancel → idle</td></tr></tbody></table>
+<h4 id="组件树">组件树</h4>
+<pre class="code-block"><code class="language-">&lt;App&gt;
+  &lt;Header /&gt;                  # 品牌 LOGO
+  {phase === 'resuming' ? (
+    &lt;SessionPicker /&gt;         # 会话选择器
+  ) : (
+    &lt;&gt;
+      &lt;MessageList&gt;           # 历史消息渲染
+        &lt;UserMessage /&gt;
+        &lt;AssistantMessage /&gt;
+        &lt;ToolCallMessage /&gt;
+        &lt;ToolResultMessage /&gt;
+      &lt;/MessageList&gt;
+      {pendingConfirm ? &lt;ToolConfirm /&gt; : null}
+      &lt;StatusLine /&gt;          # 模型 + cwd + 状态
+      &lt;PromptInput /&gt;         # 多行输入
+    &lt;/&gt;
+  )}
+&lt;/App&gt;</code></pre>
+<h4 id="promptinput-输入处理">PromptInput 输入处理</h4>
+<p><strong>文件</strong>：<code>packages/cli/src/ui/PromptInput.tsx</code></p>
+<p>手写 stdin 监听（未用 ink-text-input 依赖），逐字符处理：</p>
+<table><thead><tr><th>输入</th><th>动作</th></tr></thead><tbody><tr><td><code>\r</code> / <code>\n</code></td><td>提交（Enter）</td></tr><tr><td><code>\x0a</code></td><td>换行（Ctrl+J，模拟 Shift+Enter）</td></tr><tr><td><code>\x7f</code> / <code>\x08</code></td><td>退格</td></tr><tr><td><code>\x03</code></td><td>Ctrl+C → 退出</td></tr><tr><td><code>\x04</code></td><td>Ctrl+D → 退出</td></tr><tr><td><code>\x1b</code></td><td>Esc → 中止（仅 busy 时）</td></tr><tr><td>其他可打印字符</td><td>追加到输入值</td></tr></tbody></table>
+<blockquote><strong>关键实现细节</strong>：用 <code>valueRef</code> 同步跟踪当前输入值，避免 React <code>setState</code> 异步导致的多字符批处理时读到旧值。</blockquote>
+<h4 id="退出流程">退出流程</h4>
+<p><code>handleExit()</code> 执行：</p>
+<ol>
+<li><code>abortRef.current?.abort()</code> — 中止 agent 循环</li>
+<li><code>exit()</code> — Ink 的 <code>useApp().exit</code>（异步卸载 React）</li>
+<li><code>unmount()</code> — 手动卸载 Ink</li>
+<li><code>process.stdin.setRawMode(false)</code> — 恢复终端</li>
+<li><code>process.stdin.pause()</code> — 释放 stdin</li>
+<li><code>process.exit(0)</code> — 终止进程</li>
+</ol>
+<blockquote><strong>为什么需要手动 <code>process.exit</code></strong>：Ink 的 <code>exit()</code> 只触发 React 卸载，不终止进程。stdin 的 raw mode 与 data 监听会让 Node 认为还有活跃引用，进程不会自动退出。</blockquote>
+<hr>
+<h3 id="6-10-内置工具">6.10 内置工具</h3>
+<p><strong>文件</strong>：<code>packages/cli/src/tools/</code></p>
+<h4 id="工具执行流程">工具执行流程</h4>
+<div class="mermaid">flowchart LR
+    CALL["LLM tool_call"] --> REG["ToolRegistry.get(name)"]
+    REG --> FOUND{找到?}
+    FOUND -->|否| NOTFOUND["回填 Tool not found"]
+    FOUND -->|是| CTX["构建 ToolContext<br/>cwd + permission + abortSignal"]
+    CTX --> EXEC["tool.execute(params, ctx)"]
+    EXEC --> RES{result.ok?}
+    RES -->|是| DATA["返回 data"]
+    RES -->|否| ERR["返回 error"]
+    DATA --> STR["JSON.stringify"]
+    ERR --> STR
+    STR --> BACK["conversation.appendToolResult"]
+
+    style CALL fill:#8b5cf6,color:#fff
+    style EXEC fill:#10b981,color:#fff
+    style NOTFOUND fill:#ef4444,color:#fff
+    style ERR fill:#ef4444,color:#fff
+    style BACK fill:#3b82f6,color:#fff</div>
+<p>注册入口：<code>createToolRegistry()</code> 在 <code>packages/cli/src/tools/index.ts</code></p>
+<table><thead><tr><th>工具</th><th>文件</th><th>职责</th><th>关键约束</th><th>权限</th></tr></thead><tbody><tr><td><code>Read</code></td><td><code>read.ts</code></td><td>读取文件（行号格式）</td><td>默认 2000 行上限，支持 offset/limit 分页</td><td>allow</td></tr><tr><td><code>Write</code></td><td><code>write-edit.ts</code></td><td>写入文件</td><td>自动创建父目录</td><td>ask</td></tr><tr><td><code>Edit</code></td><td><code>write-edit.ts</code></td><td>精确字符串替换</td><td><code>old_string</code> 必须唯一匹配</td><td>ask</td></tr><tr><td><code>Bash</code></td><td><code>bash.ts</code></td><td>执行 shell 命令</td><td>120s 超时（上限 600s），输出截断 100KB</td><td>ask</td></tr><tr><td><code>Grep</code></td><td><code>grep.ts</code></td><td>内容正则搜索</td><td>优先 ripgrep，降级内置遍历；支持 content/files_with_matches/count 模式</td><td>allow</td></tr><tr><td><code>Glob</code></td><td><code>glob.ts</code></td><td>文件名模式匹配</td><td>glob → 正则转换，结果上限 1000 条</td><td>allow</td></tr></tbody></table>
+<hr>
+<h2 id="7-slash-命令">7. Slash 命令</h2>
+<p><strong>文件</strong>：<code>packages/cli/src/commands/router.ts</code></p>
+<table><thead><tr><th>命令</th><th>别名</th><th>动作</th><th>返回值</th></tr></thead><tbody><tr><td><code>/new</code></td><td>—</td><td>开新对话</td><td><code>handled</code></td></tr><tr><td><code>/resume</code></td><td><code>/history</code></td><td>进入会话选择器</td><td><code>resume</code></td></tr><tr><td><code>/sessions</code></td><td>—</td><td>打印所有历史会话摘要</td><td><code>handled</code></td></tr><tr><td><code>/model [name]</code></td><td>—</td><td>查看 / 切换模型</td><td><code>handled</code></td></tr><tr><td><code>/skills</code></td><td>—</td><td>列出 skills（占位）</td><td><code>handled</code></td></tr><tr><td><code>/pwd</code></td><td>—</td><td>打印工作目录</td><td><code>handled</code></td></tr><tr><td><code>/help</code></td><td>—</td><td>打印命令帮助</td><td><code>handled</code></td></tr><tr><td><code>/exit</code></td><td><code>/quit</code></td><td>退出</td><td><code>exit</code></td></tr></tbody></table>
+<p>非 <code>/</code> 开头的输入返回 <code>{ kind: 'continue' }</code>，进入正常对话流。</p>
+<hr>
+<h2 id="8-关键设计决策">8. 关键设计决策</h2>
+<h3 id="8-1-为什么用异步生成器做-agent-循环">8.1 为什么用异步生成器做 Agent 循环</h3>
+<p><code>runAgentLoop</code> 是 <code>AsyncIterable<AgentEvent></code>，UI 通过 <code>for await</code> 消费。</p>
+<p><strong>优点</strong>：</p>
+<ul>
+<li>天然支持流式（text delta 逐个 yield）</li>
+<li>背压控制（UI 消费慢时 loop 自然暂停）</li>
+<li>中断简单（<code>AbortSignal</code> 传入，abort 后生成器自动结束）</li>
+</ul>
+<h3 id="8-2-为什么用-ref-跟踪-promptinput-的-value">8.2 为什么用 ref 跟踪 PromptInput 的 value</h3>
+<p>React 的 <code>setState</code> 是异步的。当终端一次发送多个字符（如粘贴或 expect 的 <code>send "hi\r"</code>）时，for 循环逐字符处理，但闭包里的 <code>value</code> 变量不会立即更新。</p>
+<p><strong>解决方案</strong>：用 <code>useRef</code> 同步跟踪当前值：</p>
+<pre class="code-block"><code class="language-typescript">const valueRef = useRef('');
+
+const updateValue = (next: string) =&gt; {
+  valueRef.current = next;   // 同步更新 ref
+  setValue(next);            // 异步更新 state（触发重渲染）
+};</code></pre>
+<h3 id="8-3-为什么工具确认用-promise-桥接">8.3 为什么工具确认用 Promise 桥接</h3>
+<p><code>runAgentLoop</code> 中的 <code>onToolCall</code> 回调返回 <code>Promise<boolean></code>，但 UI 确认是事件驱动的（用户按 y/n）。</p>
+<div class="mermaid">sequenceDiagram
+    participant L as runAgentLoop
+    participant A as App (handleToolConfirm)
+    participant U as 用户
+    participant TC as ToolConfirm 组件
+
+    L->>A: onToolCall(toolCall)
+    A->>A: new Promise(resolve)
+    A->>TC: setPendingConfirm({toolCall, resolve})
+    TC->>U: 显示 "允许执行? [y/n]"
+    U->>TC: 按 y 或 n
+    TC->>A: onAllow / onDeny
+    alt allow
+        A->>L: resolve(true)
+        L->>L: 继续执行 tool.execute()
+    else deny
+        A->>L: resolve(false)
+        L->>L: 回填 "Permission denied"
+    end</div>
+<p><strong>桥接方案</strong>：</p>
+<pre class="code-block"><code class="language-typescript">const handleToolConfirm = (toolCall) =&gt; {
+  return new Promise&lt;boolean&gt;((resolve) =&gt; {
+    setPendingConfirm({ toolCall, resolve });  // 弹 UI
+  });
+};
+
+// 用户按 y
+const handleAllow = () =&gt; {
+  pendingConfirm.resolve(true);   // resolve Promise，loop 继续
+  setPendingConfirm(null);
+};</code></pre>
+<h3 id="8-4-monorepo-的-tsconfig-references-模式">8.4 Monorepo 的 tsconfig references 模式</h3>
+<p>子包之间通过 TypeScript <code>references</code> 引用，而非 <code>paths</code> 指向源码。</p>
+<div class="mermaid">graph LR
+    BUILD["tsc -b"] --> CORE["core<br/>tsc -b"]
+    CORE --> SDK["sdk<br/>tsc -b"]
+    SDK --> CLI["cli<br/>tsc -b"]
+
+    CORE -.->|输出 dist/| CORE_DIST["@codedog/core/dist"]
+    SDK -.->|引用 core/dist| CORE_DIST
+    SDK -.->|输出 dist/| SDK_DIST["@codedog/sdk/dist"]
+    CLI -.->|引用 sdk/dist| SDK_DIST
+    CLI -.->|引用 core/dist| CORE_DIST
+    CLI -.->|输出 dist/| CLI_DIST["@codedog/cli/dist"]
+
+    style BUILD fill:#3b82f6,color:#fff
+    style CORE_DIST fill:#10b981,color:#fff
+    style SDK_DIST fill:#10b981,color:#fff
+    style CLI_DIST fill:#10b981,color:#fff</div>
+<p><strong>为什么</strong>：用 <code>paths</code> 指向其他包源码时，TS 会因 <code>rootDir</code> 限制报错（TS6059）。</p>
+<p><strong>正确做法</strong>：</p>
+<ul>
+<li>子包 tsconfig 只声明 <code>references: [{ path: "../core" }]</code></li>
+<li>运行时通过 pnpm workspace 符号链接 + <code>package.json</code> 的 <code>exports</code> 解析到 <code>dist/</code></li>
+<li><code>tsc -b</code> 按依赖顺序构建：core → sdk → cli</li>
+</ul>
+<hr>
+<h2 id="9-已知限制与后续规划">9. 已知限制与后续规划</h2>
+<h3 id="当前限制">当前限制</h3>
+<ol>
+<li><strong>权限策略未完全接入</strong>：<code>resolvePermission</code> 已定义但所有工具统一走 <code>onToolCall</code> 确认</li>
+<li><strong>Skill 扫描 IO 未实现</strong>：<code>parseSkill</code> 是纯字符串处理，文件遍历部分待补</li>
+<li><strong>测试用例待补</strong>：Vitest 已配置，覆盖率不足</li>
+<li><strong>core/src 下有编译产物</strong>：构建配置待清理，产物应只输出到 <code>dist/</code></li>
+</ol>
+<h3 id="后续规划">后续规划</h3>
+<ul>
+<li>MCP 协议集成</li>
+<li>VSCode 扩展</li>
+<li>思考模式 / 推理强度控制</li>
+<li>可插拔 StatusLine（module / command provider）</li>
+<li>通知系统（Slack webhook 等）</li>
+<li>Web 搜索工具</li>
+<li>多模态图片输入</li>
+<li><code>/undo</code> 命令（回滚代码与对话）</li>
+</ul>
+<hr>
+<h2 id="10-本地开发指南">10. 本地开发指南</h2>
+<h3 id="环境准备">环境准备</h3>
+<pre class="code-block"><code class="language-bash"># 要求 Node.js 22+ 与 pnpm 9+
+nvm use 22
+
+# 安装依赖
+pnpm install
+
+# 构建所有包（按依赖顺序：core → sdk → cli）
+pnpm -r build
+
+# 全局 link，让 codedog 命令可用
+pnpm --filter @codedog/cli link --global</code></pre>
+<h3 id="配置-api-key">配置 API Key</h3>
+<p>在 <code>~/.codedog/settings.json</code> 写入：</p>
+<pre class="code-block"><code class="language-json">{
+  "env": {
+    "model": "deepseek-chat",
+    "baseUrl": "https://api.deepseek.com",
+    "apiKey": "sk-xxx"
+  }
+}</code></pre>
+<p>或用环境变量：</p>
+<pre class="code-block"><code class="language-bash">export CODEDOG_API_KEY=sk-xxx
+codedog</code></pre>
+<h3 id="常用命令">常用命令</h3>
+<pre class="code-block"><code class="language-bash">pnpm build           # 构建所有包
+pnpm dev             # 监听模式
+pnpm check           # typecheck + lint + format check
+pnpm test            # 运行测试
+pnpm --filter @codedog/core build   # 只构建 core</code></pre>
+<h3 id="运行">运行</h3>
+<pre class="code-block"><code class="language-bash">codedog              # 全局安装后直接运行
+# 或
+node packages/cli/bin/codedog.js</code></pre>
+<h3 id="启动后界面">启动后界面</h3>
+<pre class="code-block"><code class="language-">   / \__
+  (    @\___     码狗 Code Dog
+  /         O
+ /   (_____ /
+/_____/   U
+AI 智能助手 · model: deepseek-chat
+
+[deepseek-chat] ~/your/cwd
+
+&gt; █
+
+[Enter submit] [Shift+Enter newline] [/help commands] [/resume history]</code></pre>
+<h3 id="快捷键">快捷键</h3>
+<table><thead><tr><th>键</th><th>动作</th></tr></thead><tbody><tr><td>Enter</td><td>提交</td></tr><tr><td>Shift+Enter / Ctrl+J</td><td>换行</td></tr><tr><td>Esc</td><td>中止当前响应</td></tr><tr><td>Ctrl+C / Ctrl+D</td><td>退出</td></tr></tbody></table>
+<h3 id="调试技巧">调试技巧</h3>
+<ul>
+<li><strong>查看 stdin 数据</strong>：在 <code>PromptInput</code> 的 <code>onData</code> 加 <code>process.stderr.write</code></li>
+<li><strong>查看 agent 事件</strong>：在 <code>runAgent</code> 的 <code>for await</code> 加日志</li>
+<li><strong>跳过工具确认</strong>：临时把 <code>onToolCall</code> 改为 <code>() => Promise.resolve(true)</code></li>
+<li><strong>单独测试 SessionStore</strong>：用 <code>new SessionStore('/tmp/test-sessions')</code> 指向临时目录</li>
+</ul>
+<hr>
+<h2 id="附-源码导航">附：源码导航</h2>
+<table><thead><tr><th>想了解</th><th>看这里</th></tr></thead><tbody><tr><td>整体架构</td><td><code>docs/architecture.md</code>（本文）</td></tr><tr><td>原始设计</td><td><code>docs/superpowers/specs/2026-07-01-codedog-cli-design.md</code></td></tr><tr><td>类型定义</td><td><code>packages/core/src/types/index.ts</code></td></tr><tr><td>配置合并</td><td><code>packages/core/src/settings/index.ts</code></td></tr><tr><td>权限引擎</td><td><code>packages/core/src/permissions/index.ts</code></td></tr><tr><td>Skill 解析</td><td><code>packages/core/src/skills/index.ts</code></td></tr><tr><td>工具协议</td><td><code>packages/core/src/tools/index.ts</code></td></tr><tr><td>HTTP 客户端</td><td><code>packages/sdk/src/client/index.ts</code></td></tr><tr><td>对话管理</td><td><code>packages/sdk/src/conversation/index.ts</code></td></tr><tr><td>会话持久化</td><td><code>packages/sdk/src/session/index.ts</code></td></tr><tr><td>Agent 循环</td><td><code>packages/sdk/src/loop/index.ts</code></td></tr><tr><td>工具注册表</td><td><code>packages/sdk/src/tools/index.ts</code></td></tr><tr><td>App 主编排</td><td><code>packages/cli/src/app/index.tsx</code></td></tr><tr><td>命令路由</td><td><code>packages/cli/src/commands/router.ts</code></td></tr><tr><td>配置加载</td><td><code>packages/cli/src/settings/loader.ts</code></td></tr><tr><td>输入处理</td><td><code>packages/cli/src/ui/PromptInput.tsx</code></td></tr><tr><td>消息渲染</td><td><code>packages/cli/src/ui/MessageList.tsx</code></td></tr><tr><td>工具确认</td><td><code>packages/cli/src/ui/ToolConfirm.tsx</code></td></tr><tr><td>会话选择</td><td><code>packages/cli/src/ui/SessionPicker.tsx</code></td></tr><tr><td>内置工具实现</td><td><code>packages/cli/src/tools/*.ts</code></td></tr></tbody></table>
+</div>
+<script>
+mermaid.initialize({ startOnLoad: true, theme: 'default', securityLevel: 'loose' });
+</script>
+</body>
+</html>
