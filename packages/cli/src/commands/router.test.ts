@@ -47,12 +47,17 @@ function captureLog(fn: () => void): string[] {
 }
 
 describe('runCommand /model', () => {
-  it('/model (no arg) prints current model and list', () => {
+  it('/model (no arg) returns pick-model for picker UI', () => {
     const ctx = makeCtx({ model: 'deepseek-chat' });
-    const lines = captureLog(() => runCommand('/model', ctx));
-    expect(lines.some((l) => l.includes('current model: deepseek-chat'))).toBe(true);
-    expect(lines.some((l) => l.includes('[1] deepseek'))).toBe(true);
-    expect(lines.some((l) => l.includes('[2] siliconflow'))).toBe(true);
+    const result = runCommand('/model', ctx);
+    expect(result.kind).toBe('pick-model');
+    expect(ctx.switchModelProfile).not.toHaveBeenCalled();
+  });
+
+  it('/model help returns pick-model for picker UI', () => {
+    const ctx = makeCtx();
+    const result = runCommand('/model help', ctx);
+    expect(result.kind).toBe('pick-model');
     expect(ctx.switchModelProfile).not.toHaveBeenCalled();
   });
 
@@ -98,20 +103,6 @@ describe('runCommand /model', () => {
     const lines = captureLog(() => runCommand('/model foobar', ctx));
     expect(ctx.switchModelProfile).not.toHaveBeenCalled();
     expect(lines.some((l) => l.includes('unknown model: foobar'))).toBe(true);
-  });
-
-  it('marks current profile with (current) in list', () => {
-    const ctx = makeCtx({ model: 'Qwen/Qwen2.5-7B-Instruct' });
-    const lines = captureLog(() => runCommand('/model', ctx));
-    const siliconflowLine = lines.find((l) => l.includes('[2]') && l.includes('siliconflow'));
-    expect(siliconflowLine).toBeDefined();
-    expect(siliconflowLine).toContain('(current)');
-  });
-
-  it('shows (unknown profile) when model not in list', () => {
-    const ctx = makeCtx({ model: 'custom-model' });
-    const lines = captureLog(() => runCommand('/model', ctx));
-    expect(lines.some((l) => l.includes('(unknown profile)'))).toBe(true);
   });
 
   it('warns when apiKeyMissing after switch', () => {

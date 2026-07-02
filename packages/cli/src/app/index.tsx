@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { render, Box, Text, useApp } from 'ink';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { type ConversationMessage, type ToolCall, type ModelProfile, saveUserSettings } from '@codedog/core';
+import { type ConversationMessage, type ToolCall, type ModelProfile, type EnvConfig, BUILTIN_MODEL_PROFILES, saveUserSettings, findProfileByEnv, resolveActiveApiKey } from '@codedog/core';
 import {
   Conversation,
   type SessionEntry,
@@ -12,7 +12,9 @@ import {
 import { loadSettings } from '../settings/loader.js';
 import { createToolRegistry } from '../tools/index.js';
 import { Header } from '../ui/Header.js';
+import { readGitBranch } from '../ui/git.js';
 import { MessageList } from '../ui/MessageList.js';
+import { ModelPicker } from '../ui/ModelPicker.js';
 import { PromptInput } from '../ui/PromptInput.js';
 import { SessionPicker } from '../ui/SessionPicker.js';
 import { StatusLine } from '../ui/StatusLine.js';
@@ -30,7 +32,7 @@ interface PendingConfirm {
   resolve: (ok: boolean) => void;
 }
 
-type Phase = 'idle' | 'running' | 'confirming' | 'streaming' | 'resuming';
+type Phase = 'idle' | 'running' | 'confirming' | 'streaming' | 'resuming' | 'picking-model';
 
 function newConversation(cwd: string): Conversation {
   const conv = new Conversation();
@@ -40,6 +42,19 @@ function newConversation(cwd: string): Conversation {
 
 const userSettingsPath = join(homedir(), '.codedog', 'settings.json');
 
+/** 构建每个 profile 是否已配置 apiKey 的映射（供 ModelPicker 展示用） */
+function buildApiKeyConfiguredMap(env: EnvConfig): Record<string, boolean> {
+  const map: Record<string, boolean> = {};
+  for (const p of BUILTIN_MODEL_PROFILES) {
+    if (!p.requiresApiKey) {
+      map[p.name] = true;
+      continue;
+    }
+    map[p.name] = Boolean(env.apiKeys?.[p.name]);
+  }
+  return map;
+}
+
 export function App(): React.ReactElement {
   const { exit } = useApp();
   const settingsRef = useRef(loadSettings());
@@ -47,6 +62,9 @@ export function App(): React.ReactElement {
   const storeRef = useRef(new SessionStore());
 
   const [model, setModel] = useState(settingsRef.current.env.model);
+  const [apiKey, setApiKey] = useState(settingsRef.current.env.apiKey);
+  const [cwd, setCwd] = useState(process.cwd());
+  const [branch, setBranch] = useState(() => readGitBranch(process.cwd()));
   const [conversation, setConversation] = useState<Conversation>(() => {
     const conv = newConversation(process.cwd());
     conv.initMeta(settingsRef.current.env.model, process.cwd());
@@ -173,6 +191,27 @@ export function App(): React.ReactElement {
     setPhase('idle');
   }, []);
 
+  const handleSelectModel = useCallback(
+    (profile: ModelProfile) => {
+      settingsRef.current.env.model = profile.model;
+      settingsRef.current.env.baseUrl = profile.baseUrl;
+      // 同步激活 apiKey（从 per-profile 映射读取）
+      const activeKey = settingsRef.current.env.apiKeys?.[profile.name] ?? '';
+      settingsRef.current.env.apiKey = activeKey;
+      setModel(profile.model);
+      setApiKey(activeKey);
+      saveUserSettings(userSettingsPath, {
+        env: { model: profile.model, baseUrl: profile.baseUrl, apiKey: activeKey },
+      });
+      setPhase('idle');
+    },
+    [],
+  );
+
+  const handleCancelModelPicker = useCallback(() => {
+    setPhase('idle');
+  }, []);
+
   const handleListSessions = useCallback(async () => {
     try {
       const entries = await storeRef.current.list();
@@ -192,8 +231,16 @@ export function App(): React.ReactElement {
 
   const handleSubmit = useCallback(
     (text: string) => {
+      const nextCwd = process.cwd();
+      if (nextCwd !== cwd) {
+        setCwd(nextCwd);
+      }
+      const nextBranch = readGitBranch(nextCwd);
+      if (nextBranch !== branch) {
+        setBranch(nextBranch);
+      }
       const cmdResult = runCommand(text, {
-        cwd: process.cwd(),
+        cwd: nextCwd,
         model,
         setModel: (m: string) => {
           settingsRef.current.env.model = m;
@@ -202,17 +249,31 @@ export function App(): React.ReactElement {
         switchModelProfile: (profile: ModelProfile) => {
           settingsRef.current.env.model = profile.model;
           settingsRef.current.env.baseUrl = profile.baseUrl;
+          // 切换时从 per-profile 映射读取激活 apiKey
+          const activeKey = settingsRef.current.env.apiKeys?.[profile.name] ?? '';
+          settingsRef.current.env.apiKey = activeKey;
           setModel(profile.model);
+          setApiKey(activeKey);
           saveUserSettings(userSettingsPath, {
-            env: { model: profile.model, baseUrl: profile.baseUrl },
+            env: { model: profile.model, baseUrl: profile.baseUrl, apiKey: activeKey },
           });
-          return { apiKeyMissing: profile.requiresApiKey && !settingsRef.current.env.apiKey };
+          return { apiKeyMissing: profile.requiresApiKey && !activeKey };
         },
         setApiKey: (value: string) => {
           settingsRef.current.env.apiKey = value;
-          saveUserSettings(userSettingsPath, { env: { apiKey: value } });
+          // 写入 per-profile 映射：按当前 env 反查 profile.name
+          const profile = findProfileByEnv(settingsRef.current.env);
+          const apiKeys = { ...(settingsRef.current.env.apiKeys ?? {}) };
+          if (profile) {
+            apiKeys[profile.name] = value;
+          }
+          settingsRef.current.env.apiKeys = apiKeys;
+          setApiKey(value);
+          saveUserSettings(userSettingsPath, {
+            env: { apiKey: value, apiKeys },
+          });
         },
-        apiKey: settingsRef.current.env.apiKey,
+        apiKey: resolveActiveApiKey(settingsRef.current.env),
         newConversation: () => {
           const conv = newConversation(process.cwd());
           conv.initMeta(model, process.cwd());
@@ -233,6 +294,10 @@ export function App(): React.ReactElement {
         void handleResume();
         return;
       }
+      if (cmdResult.kind === 'pick-model') {
+        setPhase('picking-model');
+        return;
+      }
       if (cmdResult.kind === 'handled') {
         return;
       }
@@ -241,7 +306,7 @@ export function App(): React.ReactElement {
       flushMessages(conversation);
       void runAgent(conversation);
     },
-    [conversation, model, exit, runAgent, flushMessages, handleResume, handleListSessions],
+    [conversation, model, cwd, branch, exit, runAgent, flushMessages, handleResume, handleListSessions],
   );
 
   const handleAbort = useCallback(() => {
@@ -287,16 +352,32 @@ export function App(): React.ReactElement {
     };
   }, []);
 
-  const busy = phase !== 'idle' && phase !== 'resuming';
+  const busy = phase !== 'idle' && phase !== 'resuming' && phase !== 'picking-model';
 
   return (
     <Box flexDirection="column">
-      <Header model={model} />
+      {apiKey ? (
+        <Header model={model} cwd={cwd} branch={branch} messageCount={messages.length} />
+      ) : (
+        <Box marginBottom={1} flexDirection="column">
+          <Text dimColor>codedog · not logged in</Text>
+          <Text dimColor>
+            run <Text color="cyan">/config set apiKey &lt;your-key&gt;</Text> to start
+          </Text>
+        </Box>
+      )}
       {phase === 'resuming' ? (
         <SessionPicker
           entries={sessionEntries}
           onSelect={handleSelectSession}
           onCancel={handleCancelResume}
+        />
+      ) : phase === 'picking-model' ? (
+        <ModelPicker
+          currentModel={model}
+          apiKeyConfigured={buildApiKeyConfiguredMap(settingsRef.current.env)}
+          onSelect={handleSelectModel}
+          onCancel={handleCancelModelPicker}
         />
       ) : (
         <>

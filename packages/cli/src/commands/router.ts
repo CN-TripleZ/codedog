@@ -4,6 +4,7 @@ export type CommandResult =
   | { kind: 'continue' } // 继续正常对话流程（非 slash 输入）
   | { kind: 'handled' } // 命令已处理，等待下一轮输入
   | { kind: 'resume' } // 进入会话选择器
+  | { kind: 'pick-model' } // 进入模型选择器
   | { kind: 'exit' };
 
 export interface CommandContext {
@@ -46,8 +47,7 @@ export function runCommand(input: string, ctx: CommandContext): CommandResult {
       void ctx.listSessions();
       return { kind: 'handled' };
     case 'model':
-      handleModelCommand(arg, ctx);
-      return { kind: 'handled' };
+      return handleModelCommand(arg, ctx);
     case 'config':
       handleConfigCommand(rest, ctx);
       return { kind: 'handled' };
@@ -66,16 +66,15 @@ export function runCommand(input: string, ctx: CommandContext): CommandResult {
   }
 }
 
-/** /model [name|index] — 列表 / 切换 / unknown */
-function handleModelCommand(arg: string, ctx: CommandContext): void {
+/** /model [name|index] — 无参数返回 'pick-model' 由 App 弹窗；有参数直接切换 */
+function handleModelCommand(arg: string, ctx: CommandContext): CommandResult {
   if (!arg || arg === 'help') {
-    printModelList(ctx.model);
-    return;
+    return { kind: 'pick-model' };
   }
   const profile = resolveModelArg(arg);
   if (!profile) {
     console.log(`unknown model: ${arg}. Try /model to list.`);
-    return;
+    return { kind: 'handled' };
   }
   const { apiKeyMissing } = ctx.switchModelProfile(profile);
   console.log(`model set to: ${profile.model} (${profile.name})`);
@@ -87,6 +86,7 @@ function handleModelCommand(arg: string, ctx: CommandContext): void {
   } else if (ctx.apiKey) {
     console.log(`apiKey: configured`);
   }
+  return { kind: 'handled' };
 }
 
 /** 按 name 或序号解析；未匹配返回 undefined */
@@ -99,28 +99,6 @@ function resolveModelArg(arg: string): ModelProfile | undefined {
     return undefined;
   }
   return BUILTIN_MODEL_PROFILES.find((p) => p.name === arg);
-}
-
-/** 打印当前模型 + 预置清单 */
-function printModelList(currentModel: string): void {
-  const currentProfile = BUILTIN_MODEL_PROFILES.find((p) => p.model === currentModel);
-  const profileLabel = currentProfile ? currentProfile.name : 'unknown profile';
-  console.log(`current model: ${currentModel} (${profileLabel})`);
-  console.log('');
-  console.log('Available models:');
-  const nameWidth = Math.max(...BUILTIN_MODEL_PROFILES.map((p) => p.name.length));
-  const modelWidth = Math.max(...BUILTIN_MODEL_PROFILES.map((p) => p.model.length));
-  for (let i = 0; i < BUILTIN_MODEL_PROFILES.length; i++) {
-    const p = BUILTIN_MODEL_PROFILES[i];
-    const idx = `[${i + 1}]`;
-    const isCurrent = p.model === currentModel;
-    const mark = isCurrent ? ' (current)' : '';
-    console.log(
-      `  ${idx} ${p.name.padEnd(nameWidth)}  ${p.model.padEnd(modelWidth)}  ${p.description}${mark}`,
-    );
-  }
-  console.log('');
-  console.log('Switch with: /model <name|index>');
 }
 
 function getKeyUrl(profile: ModelProfile): string {
@@ -170,7 +148,7 @@ function printHelp(): void {
   /new              start new conversation
   /resume           select a saved session to resume
   /sessions         list all saved sessions
-  /model [name|index]  show or switch model
+  /model [name|index]  show picker (or switch directly)
   /config set <key> <value>  set config (apiKey)
   /skills           list available skills
   /pwd              print working directory

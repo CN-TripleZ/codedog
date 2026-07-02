@@ -7,7 +7,10 @@ export * from './persist.js';
 export interface EnvConfig {
   model: string;
   baseUrl: string;
+  /** 当前激活的 apiKey（运行时使用；持久化时由 apiKeys 映射按 profile 存） */
   apiKey: string;
+  /** 按 profile name 分开存储的 apiKey 映射（per-model 独立配置） */
+  apiKeys?: Record<string, string>;
 }
 
 /** 用户级 settings.json 结构 */

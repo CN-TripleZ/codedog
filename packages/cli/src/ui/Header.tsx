@@ -1,38 +1,32 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Box, Text } from 'ink';
+import { pickVariant } from './bannerVariants.js';
+import { BannerArt } from './BannerArt.js';
+import { BrandTitle } from './BrandTitle.js';
+import { StatusPanel, type StatusFields } from './StatusPanel.js';
 
-interface HeaderProps {
-  model: string;
-}
+export interface HeaderProps extends StatusFields {}
 
 /**
- * 品牌 LOGO：ASCII 小狗图案 + 标题。
+ * 顶部 Banner 容器：布局编排 + 宽度检测。
  *
- * 小狗用金黄色，文字 "码狗 Code Dog" 跟随图案右侧。
+ * 由 `BannerArt` 负责逐行展开动画，完成后淡入 `BrandTitle` 与 `StatusPanel`。
+ * 动画落定后进入静态，后续字段刷新不重播动画。
  */
-export function Header({ model }: HeaderProps): React.ReactElement {
+export function Header(props: HeaderProps): React.ReactElement {
+  const [variant] = useState(pickVariant);
+  const [revealed, setRevealed] = useState(false);
+
   return (
     <Box flexDirection="column" marginBottom={1}>
-      <Box flexDirection="row">
-        <Box marginRight={2} flexShrink={0}>
-          <Text color="yellow">{DOG_LOGO}</Text>
+      <Box flexDirection="row" alignItems="flex-start" gap={2}>
+        <Box flexDirection="column">
+          <BannerArt variant={variant} onDone={() => setRevealed(true)} />
+          {revealed ? <BrandTitle variant={variant} /> : null}
         </Box>
-        <Box flexDirection="column" justifyContent="center" flexShrink={0}>
-          <Text bold color="cyan">
-            码狗 Code Dog
-          </Text>
-        </Box>
+        {revealed ? <StatusPanel fields={props} /> : null}
       </Box>
-      <Text dimColor>AI 智能助手 · model: {model}</Text>
+      {!revealed ? <Text> </Text> : null}
     </Box>
   );
 }
-
-/**
- * ASCII 小狗 LOGO（5 行高，不含右侧文字）。
- */
-const DOG_LOGO = `   / \\__
-  (    @\\___
-  /         O
- /   (_____ /
-/_____/   U`;
