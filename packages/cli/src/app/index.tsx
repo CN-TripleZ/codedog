@@ -1,12 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { render, Box, Text, useApp } from 'ink';
 import type { ConversationMessage, ToolCall } from '@codedog/core';
-import { Conversation, runAgentLoop } from '@codedog/sdk';
+import {
+  Conversation,
+  type SessionEntry,
+  SessionStore,
+  runAgentLoop,
+} from '@codedog/sdk';
 import { loadSettings } from '../settings/loader.js';
 import { createToolRegistry } from '../tools/index.js';
 import { Header } from '../ui/Header.js';
 import { MessageList } from '../ui/MessageList.js';
 import { PromptInput } from '../ui/PromptInput.js';
+import { SessionPicker } from '../ui/SessionPicker.js';
 import { StatusLine } from '../ui/StatusLine.js';
 import { ToolConfirm } from '../ui/ToolConfirm.js';
 import { runCommand } from '../commands/router.js';
@@ -22,16 +28,24 @@ interface PendingConfirm {
   resolve: (ok: boolean) => void;
 }
 
-type Phase = 'idle' | 'running' | 'confirming' | 'streaming';
+type Phase = 'idle' | 'running' | 'confirming' | 'streaming' | 'resuming';
+
+function newConversation(cwd: string): Conversation {
+  const conv = new Conversation();
+  conv.appendSystem(buildSystemPrompt(cwd));
+  return conv;
+}
 
 export function App(): React.ReactElement {
   const { exit } = useApp();
   const settingsRef = useRef(loadSettings());
   const toolsRef = useRef(createToolRegistry());
+  const storeRef = useRef(new SessionStore());
+
   const [model, setModel] = useState(settingsRef.current.env.model);
-  const [conversation, setConversation] = useState(() => {
-    const conv = new Conversation();
-    conv.appendSystem(buildSystemPrompt(process.cwd()));
+  const [conversation, setConversation] = useState<Conversation>(() => {
+    const conv = newConversation(process.cwd());
+    conv.initMeta(settingsRef.current.env.model, process.cwd());
     return conv;
   });
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
@@ -40,11 +54,23 @@ export function App(): React.ReactElement {
   const [toolResults, setToolResults] = useState<ToolResultEntry[]>([]);
   const [phase, setPhase] = useState<Phase>('idle');
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
+  const [sessionEntries, setSessionEntries] = useState<SessionEntry[]>([]);
   const abortRef = useRef<AbortController | null>(null);
 
   const flushMessages = useCallback((conv: Conversation) => {
     setMessages([...conv.messages]);
   }, []);
+
+  const persistSession = useCallback(
+    async (conv: Conversation) => {
+      try {
+        await storeRef.current.save(conv.toJSON());
+      } catch {
+        // 持久化失败不阻塞对话
+      }
+    },
+    [],
+  );
 
   const handleToolConfirm = useCallback(
     async (toolCall: ToolCall): Promise<boolean> => {
@@ -100,14 +126,51 @@ export function App(): React.ReactElement {
         setPhase('idle');
         abortRef.current = null;
         flushMessages(conv);
+        void persistSession(conv);
       }
     },
-    [model, handleToolConfirm, flushMessages],
+    [model, handleToolConfirm, flushMessages, persistSession],
   );
+
+  const handleResume = useCallback(async () => {
+    setPhase('resuming');
+    try {
+      const entries = await storeRef.current.list();
+      setSessionEntries(entries);
+    } catch {
+      setSessionEntries([]);
+    }
+  }, []);
+
+  const handleSelectSession = useCallback(
+    (entry: SessionEntry) => {
+      storeRef.current
+        .load(entry.id)
+        .then((snapshot) => {
+          if (!snapshot) {
+            setPhase('idle');
+            return;
+          }
+          const conv = Conversation.fromJSON(snapshot);
+          setConversation(conv);
+          setMessages([...conv.messages]);
+          setToolResults([]);
+          setStreamingText('');
+          setSessionEntries([]);
+          setPhase('idle');
+        })
+        .catch(() => setPhase('idle'));
+    },
+    [],
+  );
+
+  const handleCancelResume = useCallback(() => {
+    setSessionEntries([]);
+    setPhase('idle');
+  }, []);
 
   const handleSubmit = useCallback(
     (text: string) => {
-      // slash 命令
       const cmdResult = runCommand(text, {
         cwd: process.cwd(),
         model,
@@ -116,8 +179,8 @@ export function App(): React.ReactElement {
           setModel(m);
         },
         newConversation: () => {
-          const conv = new Conversation();
-          conv.appendSystem(buildSystemPrompt(process.cwd()));
+          const conv = newConversation(process.cwd());
+          conv.initMeta(model, process.cwd());
           setConversation(conv);
           setMessages([]);
           setToolResults([]);
@@ -130,6 +193,10 @@ export function App(): React.ReactElement {
         exit();
         return;
       }
+      if (cmdResult.kind === 'resume') {
+        void handleResume();
+        return;
+      }
       if (cmdResult.kind === 'handled') {
         return;
       }
@@ -138,7 +205,7 @@ export function App(): React.ReactElement {
       flushMessages(conversation);
       void runAgent(conversation);
     },
-    [conversation, model, exit, runAgent, flushMessages],
+    [conversation, model, exit, runAgent, flushMessages, handleResume],
   );
 
   const handleAbort = useCallback(() => {
@@ -166,41 +233,56 @@ export function App(): React.ReactElement {
     }
   }, [pendingConfirm]);
 
-  // 清理：组件卸载时 abort
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
     };
   }, []);
 
-  const busy = phase !== 'idle';
+  const busy = phase !== 'idle' && phase !== 'resuming';
 
   return (
     <Box flexDirection="column">
       <Header model={model} />
-      <MessageList
-        messages={messages}
-        streamingText={streamingText}
-        pendingToolCalls={pendingToolCalls}
-        toolResults={toolResults}
-      />
-      {pendingConfirm ? (
-        <ToolConfirm toolCall={pendingConfirm.toolCall} onAllow={handleAllow} onDeny={handleDeny} />
-      ) : null}
-      <StatusLine cwd={process.cwd()} model={model} busy={busy} />
-      {!pendingConfirm ? (
-        <PromptInput
-          busy={busy}
-          onSubmit={handleSubmit}
-          onAbort={handleAbort}
-          onExit={handleExit}
+      {phase === 'resuming' ? (
+        <SessionPicker
+          entries={sessionEntries}
+          onSelect={handleSelectSession}
+          onCancel={handleCancelResume}
         />
-      ) : null}
-      <Box marginTop={1}>
-        <Text dimColor>
-          {busy ? '[Esc abort] [Ctrl+C exit]' : '[Enter submit] [Shift+Enter newline] [/help commands]'}
-        </Text>
-      </Box>
+      ) : (
+        <>
+          <MessageList
+            messages={messages}
+            streamingText={streamingText}
+            pendingToolCalls={pendingToolCalls}
+            toolResults={toolResults}
+          />
+          {pendingConfirm ? (
+            <ToolConfirm
+              toolCall={pendingConfirm.toolCall}
+              onAllow={handleAllow}
+              onDeny={handleDeny}
+            />
+          ) : null}
+          <StatusLine cwd={process.cwd()} model={model} busy={busy} />
+          {!pendingConfirm ? (
+            <PromptInput
+              busy={busy}
+              onSubmit={handleSubmit}
+              onAbort={handleAbort}
+              onExit={handleExit}
+            />
+          ) : null}
+          <Box marginTop={1}>
+            <Text dimColor>
+              {busy
+                ? '[Esc abort] [Ctrl+C exit]'
+                : '[Enter submit] [Shift+Enter newline] [/help commands] [/resume history]'}
+            </Text>
+          </Box>
+        </>
+      )}
     </Box>
   );
 }
@@ -220,7 +302,6 @@ When you need to modify files, explain what you're doing then call the tool.`;
 }
 
 export function main(): void {
-  // 确保 stdin 是 raw 模式（让 PromptInput 收到按键事件）
   if (process.stdin.isTTY) {
     process.stdin.setRawMode?.(true);
   }

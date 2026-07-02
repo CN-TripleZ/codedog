@@ -18,6 +18,10 @@
       "types": "./dist/conversation/index.d.ts",
       "import": "./dist/conversation/index.js"
     },
+    "./session": {
+      "types": "./dist/session/index.d.ts",
+      "import": "./dist/session/index.js"
+    },
     "./loop": {
       "types": "./dist/loop/index.d.ts",
       "import": "./dist/loop/index.js"

@@ -1,10 +1,7 @@
-import { spawn } from 'node:child_process';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
-
 export type CommandResult =
   | { kind: 'continue' } // 继续正常对话流程（非 slash 输入）
   | { kind: 'handled' } // 命令已处理，等待下一轮输入
+  | { kind: 'resume' } // 进入会话选择器
   | { kind: 'exit' };
 
 export interface CommandContext {
@@ -33,6 +30,9 @@ export function runCommand(input: string, ctx: CommandContext): CommandResult {
     case 'exit':
     case 'quit':
       return { kind: 'exit' };
+    case 'resume':
+    case 'history':
+      return { kind: 'resume' };
     case 'model':
       if (arg) {
         ctx.setModel(arg);
@@ -59,6 +59,7 @@ export function runCommand(input: string, ctx: CommandContext): CommandResult {
 function printHelp(): void {
   console.log(`codedog commands:
   /new              start new conversation
+  /resume           select a saved session to resume
   /model [name]     show or set model
   /skills           list available skills
   /pwd              print working directory
