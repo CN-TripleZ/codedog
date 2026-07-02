@@ -10,6 +10,7 @@ export interface CommandContext {
   setModel: (m: string) => void;
   newConversation: () => void;
   listSkills: () => void;
+  listSessions: () => Promise<void>;
 }
 
 /**
@@ -33,6 +34,9 @@ export function runCommand(input: string, ctx: CommandContext): CommandResult {
     case 'resume':
     case 'history':
       return { kind: 'resume' };
+    case 'sessions':
+      void ctx.listSessions();
+      return { kind: 'handled' };
     case 'model':
       if (arg) {
         ctx.setModel(arg);
@@ -60,6 +64,7 @@ function printHelp(): void {
   console.log(`codedog commands:
   /new              start new conversation
   /resume           select a saved session to resume
+  /sessions         list all saved sessions
   /model [name]     show or set model
   /skills           list available skills
   /pwd              print working directory

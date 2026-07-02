@@ -169,6 +169,23 @@ export function App(): React.ReactElement {
     setPhase('idle');
   }, []);
 
+  const handleListSessions = useCallback(async () => {
+    try {
+      const entries = await storeRef.current.list();
+      if (entries.length === 0) {
+        console.log('No saved sessions.');
+        return;
+      }
+      console.log(`Saved sessions (${entries.length}):`);
+      for (const e of entries) {
+        const time = new Date(e.meta.updatedAt).toISOString().replace('T', ' ').slice(0, 19);
+        console.log(`  ${time}  ${e.messageCount} msgs  ${e.preview}  [${e.meta.model}]`);
+      }
+    } catch (err) {
+      console.log(`Failed to list sessions: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, []);
+
   const handleSubmit = useCallback(
     (text: string) => {
       const cmdResult = runCommand(text, {
@@ -188,6 +205,7 @@ export function App(): React.ReactElement {
         listSkills: () => {
           console.log('Skills scanning not yet implemented in MVP UI.');
         },
+        listSessions: handleListSessions,
       });
       if (cmdResult.kind === 'exit') {
         exit();
@@ -205,7 +223,7 @@ export function App(): React.ReactElement {
       flushMessages(conversation);
       void runAgent(conversation);
     },
-    [conversation, model, exit, runAgent, flushMessages, handleResume],
+    [conversation, model, exit, runAgent, flushMessages, handleResume, handleListSessions],
   );
 
   const handleAbort = useCallback(() => {
