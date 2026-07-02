@@ -123,20 +123,18 @@ codedog/
 
 ### 依赖方向
 
-```
-┌─────────────────────────────────────────────────────┐
-│  @codedog/cli  (终端 UI + 入口 + 内置工具实现)       │
-└──────────────────────┬──────────────────────────────┘
-                       │ depends on
-                       ▼
-┌─────────────────────────────────────────────────────┐
-│  @codedog/sdk  (模型协议 + 对话 + agent 循环 + 会话) │
-└──────────────────────┬──────────────────────────────┘
-                       │ depends on
-                       ▼
-┌─────────────────────────────────────────────────────┐
-│  @codedog/core  (类型 + 配置 + 权限 + Skill + 协议)  │
-└─────────────────────────────────────────────────────┘
+```mermaid
+graph TD
+    CLI["@codedog/cli<br/>终端 UI + 入口 + 内置工具实现"]
+    SDK["@codedog/sdk<br/>模型协议 + 对话 + agent 循环 + 会话"]
+    CORE["@codedog/core<br/>类型 + 配置 + 权限 + Skill + 协议"]
+
+    CLI -->|depends on| SDK
+    SDK -->|depends on| CORE
+
+    style CLI fill:#4a9eff,color:#fff
+    style SDK fill:#f59e0b,color:#fff
+    style CORE fill:#10b981,color:#fff
 ```
 
 ### 包职责边界
@@ -145,7 +143,7 @@ codedog/
 |----|------|----------|
 | **core** | 纯逻辑：类型定义、配置合并、权限求值、Skill 解析、工具协议 | 不做 IO，不依赖 React，不依赖 Node API |
 | **sdk** | 模型协议层与编排：HTTP 调用、流式解析、对话管理、agent 循环、工具调度、会话持久化 | 不做 UI，不依赖 React |
-| **cli** | 终端 UI 与入口：Ink 组件、命令路由、内置工具的具体 IO 实现、配置加载 | 不包含可被复用的纯逻辑 |
+| **cli** | 终端 UI 与入口：Ink 组件、命���路由、内置工具的具体 IO 实现、配置加载 | 不包含可被复用的纯逻辑 |
 
 ### 为什么这样分
 
@@ -159,64 +157,52 @@ codedog/
 
 从用户输入到 LLM 响应的完整链路：
 
-```
-用户在 <PromptInput> 输入文本
-  │
-  ▼
-App.handleSubmit(text)
-  │
-  ├─ 文本以 "/" 开头？
-  │    ├─ 是 → runCommand(text, ctx) → slash 命令分支
-  │    │        ├─ /new /exit /resume /sessions /model /skills /pwd /help
-  │    │        └─ 返回 CommandResult，不再进入对话流
-  │    │
-  │    └─ 否 ↓
-  │
-  ▼
-conversation.appendUser(text)
-  + flushMessages(conversation)  // 触发 UI 重渲染显示用户消息
-  │
-  ▼
-runAgent(conversation)
-  │  + new AbortController → abortRef
-  │  + setPhase('running')
-  ▼
-runAgentLoop({ env, conversation, tools, signal, onToolCall })
-  │  （异步生成器，最多 20 轮迭代）
-  ▼
-streamChat(env, { model, messages, tools })
-  │  POST {baseUrl}/v1/chat/completions  (stream:true, Bearer apiKey)
-  │  SSE 流式解析
-  ▼
-for await (chunk of streamChat):
-  ├─ chunk.type === 'text'      → setPhase('streaming') + setStreamingText(累积)
-  ├─ chunk.type === 'tool_call' → 累积到 toolCalls[]
-  └─ chunk.type === 'done'      → break
-  │
-  ▼
-conversation.appendAssistant(textBuffer, toolCalls?)
-  │
-  ├─ toolCalls.length === 0？
-  │    ├─ 是 → yield { type: 'done' } → 结束
-  │    │
-  │    └─ 否 → 对每个 toolCall:
-  │         ├─ tools.get(name) 未找到 → 回填 error
-  │         ├─ onToolCall(toolCall) → handleToolConfirm:
-  │         │    setPhase('confirming') + 弹 <ToolConfirm>
-  │         │    用户 allow → resolve(true)
-  │         │    用户 deny  → resolve(false) → 回填 "Permission denied"
-  │         ├─ tool.execute(arguments, ctx)
-  │         └─ conversation.appendToolResult(callId, resultStr)
-  │
-  ▼ （回到循环顶部，LLM 看到 tool 结果继续生成）
-finally:
-  setStreamingText('')
-  setPhase('idle')
-  flushMessages(conv)
-  persistSession(conv) → SessionStore.save(~/.codedog/sessions/<时间>-<短ID>.json)
-  │
-  ▼
-等待下一轮 <PromptInput>
+```mermaid
+sequenceDiagram
+    participant U as 用户
+    participant P as PromptInput
+    participant A as App
+    participant L as runAgentLoop
+    participant S as streamChat
+    participant T as Tool
+
+    U->>P: 输入文本
+    P->>A: onSubmit(text)
+    A->>A: runCommand 检查 slash
+    alt slash 命令
+        A->>A: 执行命令 (/new /exit /resume 等)
+    else 普通对话
+        A->>A: conversation.appendUser(text)
+        A->>L: runAgentLoop(env, conv, tools, signal)
+        loop 最多 20 轮
+            L->>S: streamChat(env, messages)
+            S-->>L: { type: "text", delta }
+            L-->>A: yield text delta
+            A->>U: 流式渲染
+            S-->>L: { type: "tool_call", toolCall }
+            S-->>L: { type: "done" }
+            L->>A: yield tool_call_start
+            A->>U: 显示工具调用
+            alt 有 tool_calls
+                L->>A: onToolCall(toolCall)
+                A->>U: 弹 ToolConfirm
+                U->>A: allow / deny
+                A->>L: resolve(true/false)
+                alt allowed
+                    L->>T: tool.execute(params, ctx)
+                    T-->>L: ToolResult
+                    L->>A: yield tool_call_result
+                    L->>L: conversation.appendToolResult
+                else denied
+                    L->>L: 回填 "Permission denied"
+                end
+            else 无 tool_calls
+                L-->>A: yield done
+            end
+        end
+        A->>A: persistSession(conv)
+        A->>U: 等待下一轮输入
+    end
 ```
 
 ### 关键设计点
@@ -235,6 +221,26 @@ finally:
 **文件**：`packages/core/src/settings/index.ts` + `packages/cli/src/settings/loader.ts`
 
 #### 多级合并（优先级从低到高）
+
+```mermaid
+graph TD
+    DEF["DEFAULT_SETTINGS<br/>model=deepseek-chat<br/>baseUrl=api.deepseek.com"]
+    USER["~/.codedog/settings.json<br/>(用户级)"]
+    PROJ["&lt;project&gt;/.codedog/settings.json<br/>(项目级)"]
+    ENV["环境变量<br/>CODEDOG_API_KEY/MODEL/BASE_URL"]
+    RESULT["ResolvedSettings<br/>(最终合并结果)"]
+
+    DEF -->|deepMerge| USER
+    USER -->|deepMerge| PROJ
+    PROJ -->|env override| ENV
+    ENV --> RESULT
+
+    style DEF fill:#9ca3af,color:#fff
+    style USER fill:#3b82f6,color:#fff
+    style PROJ fill:#3b82f6,color:#fff
+    style ENV fill:#ef4444,color:#fff
+    style RESULT fill:#10b981,color:#fff
+```
 
 1. `DEFAULT_SETTINGS`（model=`deepseek-chat`，baseUrl=`https://api.deepseek.com`）
 2. `~/.codedog/settings.json`（用户级）
@@ -310,6 +316,26 @@ interface PermissionPolicy {
 
 #### 求值逻辑
 
+```mermaid
+flowchart TD
+    START(["工具调用: toolName"]) --> LOOP{"遍历 rules"}
+    LOOP -->|匹配| MATCH{"matchTool(pattern, toolName)?"}
+    MATCH -->|是| ACTION["返回 rule.action"]
+    MATCH -->|否| NEXT["下一条 rule"]
+    NEXT --> LOOP
+    LOOP -->|遍历完| DEFAULT["返回 defaultAction"]
+    ACTION --> UI{"action?"}
+    DEFAULT --> UI
+    UI -->|allow| EXEC["自动执行"]
+    UI -->|ask| CONFIRM["弹 ToolConfirm 确认"]
+    UI -->|deny| REJECT["回填拒绝"]
+
+    style START fill:#3b82f6,color:#fff
+    style EXEC fill:#10b981,color:#fff
+    style CONFIRM fill:#f59e0b,color:#fff
+    style REJECT fill:#ef4444,color:#fff
+```
+
 ```typescript
 function resolvePermission(policy, toolName): PermissionAction
 ```
@@ -337,6 +363,29 @@ function resolvePermission(policy, toolName): PermissionAction
 **文件**：`packages/core/src/skills/index.ts`
 
 #### 扫描路径（优先级从高到低）
+
+```mermaid
+graph TD
+    P1["./.codedog/skills/<br/>(项目级, codedog 原生)"]
+    P2["./.agents/skills/<br/>(项目级, 跨客户端)"]
+    P3["~/.codedog/skills/<br/>(用户级, codedog 原生)"]
+    P4["~/.agents/skills/<br/>(用户级, 跨客户端)"]
+
+    P1 --> SCAN["扫描 .md 文件"]
+    P2 --> SCAN
+    P3 --> SCAN
+    P4 --> SCAN
+
+    SCAN --> PARSE["parseSkill(content, path, source)<br/>解析 frontmatter + body"]
+    PARSE --> DEDUP["deduplicateSkills()<br/>同名按优先级保留高者"]
+    DEDUP --> RESULT["Skill[]<br/>(去重后的最终列表)"]
+
+    style P1 fill:#10b981,color:#fff
+    style P2 fill:#3b82f6,color:#fff
+    style P3 fill:#f59e0b,color:#fff
+    style P4 fill:#9ca3af,color:#fff
+    style RESULT fill:#10b981,color:#fff
+```
 
 | 作用域 | 路径 | 说明 |
 |--------|------|------|
@@ -377,6 +426,40 @@ function deduplicateSkills(skills: Skill[]): Skill[]
 **文件**：`packages/core/src/tools/index.ts`
 
 #### 接口定义
+
+```mermaid
+classDiagram
+    class ToolDefinition {
+        +name: string
+        +description: string
+        +inputSchema: JsonSchema
+        +execute(params, ctx) Promise~ToolResult~
+    }
+
+    class ToolContext {
+        +workingDirectory: string
+        +permission: PermissionAction
+        +abortSignal: AbortSignal
+    }
+
+    class ToolResult~T~ {
+        +ok: boolean
+        +data: T
+        +error: string
+    }
+
+    class ToolRegistry {
+        -tools: Map
+        +register(tool) void
+        +get(name) ToolDefinition
+        +list() ToolDefinition[]
+        +toFunctionSpecs() FunctionSpec[]
+    }
+
+    ToolDefinition ..> ToolContext
+    ToolDefinition ..> ToolResult
+    ToolRegistry o-- ToolDefinition
+```
 
 ```typescript
 interface ToolDefinition<TParams, TResult> {
@@ -432,6 +515,35 @@ class ToolRegistry {
 `POST {baseUrl}/v1/chat/completions`，OpenAI 兼容协议。
 
 #### 流式实现
+
+```mermaid
+sequenceDiagram
+    participant L as runAgentLoop
+    participant S as streamChat
+    participant F as fetch / SSE
+    participant API as OpenAI API
+
+    L->>S: streamChat(env, params)
+    S->>F: fetch(POST /v1/chat/completions, stream:true)
+    F->>API: HTTP Request
+    API-->>F: SSE stream (data: ...)
+
+    loop SSE 读取
+        F-->>S: chunk
+        S->>S: 按 \n 分割 buffer
+        S->>S: 解析 data: 行
+        alt [DONE]
+            S-->>L: flush 累积的 tool_calls
+            S-->>L: yield { type: "done" }
+        else delta.content
+            S-->>L: yield { type: "text", delta }
+        else delta.tool_calls
+            S->>S: 按 index 累积 name + arguments
+        end
+    end
+
+    Note over S,L: 生成器结束
+```
 
 ```typescript
 async function* streamChat(env: EnvConfig, params: ChatParams): AsyncIterable<ChatChunk>
@@ -542,6 +654,37 @@ interface SessionEntry {
 
 #### 调用点
 
+```mermaid
+sequenceDiagram
+    participant A as App
+    participant S as SessionStore
+    participant FS as ~/.codedog/sessions/
+
+    Note over A: 每轮 agent 结束 (finally 块)
+    A->>S: save(conv.toJSON())
+    S->>FS: writeFile(<时间>-<短ID>.json)
+    FS-->>S: ok
+    S-->>A: 返回文件路径
+
+    Note over A: /resume 命令
+    A->>S: list()
+    S->>FS: readdir + 解析每个 .json
+    FS-->>S: SessionEntry[] (降序)
+    S-->>A: 返回列表
+    A->>A: 渲染 SessionPicker
+    Note over A: 用户选择
+    A->>S: load(id)
+    S->>FS: readFile(filePath)
+    FS-->>S: SessionSnapshot
+    S-->>A: 返回快照
+    A->>A: Conversation.fromJSON(snapshot)
+
+    Note over A: /sessions 命令
+    A->>S: list()
+    S-->>A: SessionEntry[]
+    A->>A: console.log 打印摘要
+```
+
 - **保存**：`App.runAgent` 的 `finally` 块，每轮对话结束自动保存
 - **恢复**：`/resume` → `handleResume` → `<SessionPicker>` → `handleSelectSession`
 - **列出**：`/sessions` → `handleListSessions` 直接打印
@@ -559,6 +702,51 @@ async function* runAgentLoop(opts: AgentLoopOptions): AsyncIterable<AgentEvent>
 ```
 
 #### 循环逻辑
+
+```mermaid
+flowchart TD
+    START(["runAgentLoop(opts)"]) --> INIT["i = 0"]
+    INIT --> CHECK{i < 20?}
+    CHECK -->|否| EXIT(["yield done, 退出"])
+    CHECK -->|是| ABORT{signal.aborted?}
+    ABORT -->|是| EXIT
+    ABORT -->|否| STREAM["streamChat(env, messages, tools)"]
+
+    STREAM --> ACCUM["累积 text delta + tool_calls"]
+    ACCUM --> APPEND["conversation.appendAssistant(text, toolCalls)"]
+
+    APPEND --> HAS_TOOLS{toolCalls.length > 0?}
+    HAS_TOOLS -->|否| EXIT
+    HAS_TOOLS -->|是| FOREACH["对每个 toolCall"]
+
+    FOREACH --> GET_TOOL{tools.get(name)?}
+    GET_TOOL -->|未找到| ERR1["回填 Tool not found"]
+    GET_TOOL -->|找到| CONFIRM["onToolCall(toolCall)<br/>→ UI 确认"]
+
+    CONFIRM --> ALLOWED{allowed?}
+    ALLOWED -->|否| DENY["回填 Permission denied"]
+    ALLOWED -->|是| EXEC["tool.execute(params, ctx)"]
+
+    EXEC --> RESULT{result.ok?}
+    RESULT -->|是| OK["回填 result.data"]
+    RESULT -->|否| ERR2["回填 result.error"]
+
+    ERR1 --> NEXT_TOOL
+    DENY --> NEXT_TOOL
+    OK --> NEXT_TOOL
+    ERR2 --> NEXT_TOOL
+
+    NEXT_TOOL{还有 toolCall?}
+    NEXT_TOOL -->|是| FOREACH
+    NEXT_TOOL -->|否| INC["i++"]
+    INC --> CHECK
+
+    style START fill:#3b82f6,color:#fff
+    style EXIT fill:#ef4444,color:#fff
+    style STREAM fill:#8b5cf6,color:#fff
+    style EXEC fill:#10b981,color:#fff
+    style CONFIRM fill:#f59e0b,color:#fff
+```
 
 ```
 for (i = 0; i < 20; i++) {
@@ -597,6 +785,21 @@ type AgentEvent =
 **文件**：`packages/cli/src/app/index.tsx` + `packages/cli/src/ui/`
 
 #### App 状态机
+
+```mermaid
+stateDiagram-v2
+    [*] --> idle
+    idle --> running: submit 用户输入
+    running --> streaming: 收到 text delta
+    streaming --> running: 收到 tool_call
+    running --> confirming: onToolCall 回调
+    confirming --> running: 用户 allow/deny
+    running --> idle: agent done
+    streaming --> idle: agent done
+    idle --> resuming: /resume 命令
+    resuming --> idle: 选择会话 / 取消
+    idle --> [*]: /exit 或 Ctrl+C
+```
 
 ```typescript
 type Phase = 'idle' | 'running' | 'confirming' | 'streaming' | 'resuming';
@@ -669,6 +872,29 @@ type Phase = 'idle' | 'running' | 'confirming' | 'streaming' | 'resuming';
 
 **文件**：`packages/cli/src/tools/`
 
+#### 工具执行流程
+
+```mermaid
+flowchart LR
+    CALL["LLM tool_call"] --> REG["ToolRegistry.get(name)"]
+    REG --> FOUND{找到?}
+    FOUND -->|否| NOTFOUND["回填 Tool not found"]
+    FOUND -->|是| CTX["构建 ToolContext<br/>cwd + permission + abortSignal"]
+    CTX --> EXEC["tool.execute(params, ctx)"]
+    EXEC --> RES{result.ok?}
+    RES -->|是| DATA["返回 data"]
+    RES -->|否| ERR["返回 error"]
+    DATA --> STR["JSON.stringify"]
+    ERR --> STR
+    STR --> BACK["conversation.appendToolResult"]
+
+    style CALL fill:#8b5cf6,color:#fff
+    style EXEC fill:#10b981,color:#fff
+    style NOTFOUND fill:#ef4444,color:#fff
+    style ERR fill:#ef4444,color:#fff
+    style BACK fill:#3b82f6,color:#fff
+```
+
 注册入口：`createToolRegistry()` 在 `packages/cli/src/tools/index.ts`
 
 | 工具 | 文件 | 职责 | 关键约束 | 权限 |
@@ -731,6 +957,28 @@ const updateValue = (next: string) => {
 
 `runAgentLoop` 中的 `onToolCall` 回调返回 `Promise<boolean>`，但 UI 确认是事件驱动的（用户按 y/n）。
 
+```mermaid
+sequenceDiagram
+    participant L as runAgentLoop
+    participant A as App (handleToolConfirm)
+    participant U as 用户
+    participant TC as ToolConfirm 组件
+
+    L->>A: onToolCall(toolCall)
+    A->>A: new Promise(resolve)
+    A->>TC: setPendingConfirm({toolCall, resolve})
+    TC->>U: 显示 "允许执行? [y/n]"
+    U->>TC: 按 y 或 n
+    TC->>A: onAllow / onDeny
+    alt allow
+        A->>L: resolve(true)
+        L->>L: 继续执行 tool.execute()
+    else deny
+        A->>L: resolve(false)
+        L->>L: 回填 "Permission denied"
+    end
+```
+
 **桥接方案**：
 
 ```typescript
@@ -750,6 +998,25 @@ const handleAllow = () => {
 ### 8.4 Monorepo 的 tsconfig references 模式
 
 子包之间通过 TypeScript `references` 引用，而非 `paths` 指向源码。
+
+```mermaid
+graph LR
+    BUILD["tsc -b"] --> CORE["core<br/>tsc -b"]
+    CORE --> SDK["sdk<br/>tsc -b"]
+    SDK --> CLI["cli<br/>tsc -b"]
+
+    CORE -.->|输出 dist/| CORE_DIST["@codedog/core/dist"]
+    SDK -.->|引用 core/dist| CORE_DIST
+    SDK -.->|输出 dist/| SDK_DIST["@codedog/sdk/dist"]
+    CLI -.->|引用 sdk/dist| SDK_DIST
+    CLI -.->|引用 core/dist| CORE_DIST
+    CLI -.->|输出 dist/| CLI_DIST["@codedog/cli/dist"]
+
+    style BUILD fill:#3b82f6,color:#fff
+    style CORE_DIST fill:#10b981,color:#fff
+    style SDK_DIST fill:#10b981,color:#fff
+    style CLI_DIST fill:#10b981,color:#fff
+```
 
 **为什么**：用 `paths` 指向其他包源码时，TS 会因 `rootDir` 限制报错（TS6059）。
 
