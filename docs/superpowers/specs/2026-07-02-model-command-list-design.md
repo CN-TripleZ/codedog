@@ -100,7 +100,9 @@ Available models:
 Switch with: /model <name|index>
 ```
 
-当前模型若不在预置清单内（用户手配过别的），仍正常显示 `current model: <model>`，并在清单末尾标注 `(current)` 到对应行；若不在清单则 `current` 标在顶部单独一行。
+当前模型若不在预置清单内（用户手配过别的），顶部仍显示 `current model: <model> (unknown profile)`，清单内不标 `(current)`。
+当前模型在清单内时，顶部显示 `current model: deepseek-chat (deepseek)`，并在清单对应行末尾追加 `(current)`。
+清单内其余行不追加任何标记。
 
 ### 5.2 `/model <name|index>`
 
@@ -108,13 +110,13 @@ Switch with: /model <name|index>
 
 1. 若参数是纯数字且落在 `[1, BUILTIN_MODEL_PROFILES.length]`，按序号取
 2. 否则按 `name` 字段精确匹配（大小写敏感）
-3. 都不匹配 → 打印 `unknown model: <arg>. Try /model to list.` 后返回 `handled`
+3. 都不匹配（含数字越界如 `/model 0`、`/model 99`，以及空字符串、未知 name）→ 打印 `unknown model: <arg>. Try /model to list.` 后返回 `handled`
 
 匹配成功后的动作见 §6。
 
 ### 5.3 `/model help`（可选，顺带支持）
 
-等价于 `/model`，打印清单。`/help` 文本里 `/model` 行更新为 `/model [name|index]  show or switch model`。
+等价于 `/model`，打印清单。`/help` 文本里 `/model` 行更新为 `/model [name|index]  show or switch model`，并新增 `/config set <key> <value>  set config (apiKey)` 一行。
 
 ## 6. 切换流程
 
@@ -140,9 +142,9 @@ Get one at https://cloud.siliconflow.cn/, then run:
 Or set env: CODEDOG_API_KEY=<your-key>
 ```
 
-**本次不实现交互式输入**——因为 Ink 的 `PromptInput` 当前只在主输入流工作，斜杠命令处理过程中无法阻塞等待二次输入。降级为提示用户用 `/config set apiKey`（见 §8）或环境变量补全。这是有意为之的范围控制，避免引入新的输入状态机。
+**本次不实现交互式输入**——因为 Ink 的 `PromptInput` 当前只在主输入流工作，斜杠命令处理过程中无法阻塞等待二次输入。降级为提示用户用 `/config set apiKey`（见 §11）或环境变量补全。这是有意为之的范围控制，避免引入新的输入状态机。
 
-若 `apiKey` 已存在，则额外打印 `apiKey: <masked>`（前 4 后 4，中间星号），让用户确认当前凭证可用。
+若 `apiKey` 已存在，则额外打印 `apiKey: configured`（不显示任何 key 片段，避免泄露到终端历史/日志）。用户若想验证 key 是否有效，需自行发起一次对话——本次不做连通性探测。
 
 ## 8. 配置回写实现
 
@@ -171,26 +173,23 @@ export function saveUserSettings(
 }
 ```
 
-`deepMerge` 已在 `packages/core/src/settings/index.ts:47` 存在，直接复用。`patch` 用 `{ env: { model, baseUrl } }` 形式，只覆盖这两个字段，保留其它 env 字段（如 apiKey）与 permissions/skills 不变。
+`deepMerge` 已在 `packages/core/src/settings/index.ts:47` 存在，直接复用。`patch` 参数类型为 `UserSettings`（即 `{ env?: Partial<EnvConfig>, permissions?, skills? }`），调用方传 `{ env: { model, baseUrl } }` 形式——`Partial<EnvConfig>` 允许只给 `model`/`baseUrl` 不给 `apiKey`，`deepMerge` 会保留原 `apiKey` 与 permissions/skills 不变。
 
 ### 8.2 CLI 侧调用
 
-`CommandContext`（`packages/cli/src/commands/router.ts:7-14`）扩展：
+`CommandContext`（`packages/cli/src/commands/router.ts:7-14`）扩展，最终形态见 §11.3，此处仅列出与 `/model` 相关的字段：
 
 ```ts
 export interface CommandContext {
-  cwd: string;
+  // ... 其它字段见 §11.3
   model: string;
-  setModel: (m: string) => void;
   /** 切换到预置 profile：更新 model+baseUrl、持久化、返回是否缺 apiKey */
   switchModelProfile: (profile: ModelProfile) => { apiKeyMissing: boolean };
-  newConversation: () => void;
-  listSkills: () => void;
-  listSessions: () => Promise<void>;
+  // ...
 }
 ```
 
-`switchModelProfile` 在 `app/index.tsx` 里实现，封装 §6 的 1-3 步，返回 `apiKeyMissing` 供 router 打印提示。
+`switchModelProfile` 在 `app/index.tsx` 里实现，封装 §6 的 1-3 步，返回 `apiKeyMissing` 供 router 打印提示。`setApiKey`/`apiKey` 字段在 §11.3 一并定义。
 
 ## 9. 测试策略
 
@@ -198,9 +197,10 @@ export interface CommandContext {
 |----|---------|------|
 | core | `BUILTIN_MODEL_PROFILES` 字段完整性（name/model/baseUrl 非空、name 唯一） | `packages/core/src/settings/models.test.ts` |
 | core | `saveUserSettings` 深合并正确（保留其它字段、覆盖指定字段、文件不存在时创建） | `packages/core/src/settings/persist.test.ts` |
-| cli | router 对 `/model`、`/model 2`、`/model deepseek`、`/model unknown`、`/model 99` 的分支 | `packages/cli/src/commands/router.test.ts` |
+| cli | router 对 `/model`、`/model 2`、`/model deepseek`、`/model unknown`、`/model 99`、`/model 0` 的分支 | `packages/cli/src/commands/router.test.ts` |
+| cli | router 对 `/config set apiKey xxx`、`/config set apiKey`（缺值）、`/config get apiKey`、`/config set unknown xxx` 的分支 | `packages/cli/src/commands/router.test.ts` |
 
-router 测试用 mock `CommandContext`，断言 `switchModelProfile` 被调用、控制台输出文本。不真实写文件。
+router 测试用 mock `CommandContext`，断言 `switchModelProfile` / `setApiKey` 被调用、控制台输出文本。不真实写文件。
 
 ## 10. 影响面
 
@@ -208,9 +208,67 @@ router 测试用 mock `CommandContext`，断言 `switchModelProfile` 被调用�
 - `packages/core/src/settings/models.ts`（新）
 - `packages/core/src/settings/persist.ts`（新）
 - `packages/core/src/settings/index.ts`（导出 models/persist）
-- `packages/cli/src/commands/router.ts`（model 分支重写 + context 扩展）
-- `packages/cli/src/app/index.tsx`（实现 `switchModelProfile` 并传入 router）
+- `packages/cli/src/commands/router.ts`（model 分支重写 + 新增 config 分支 + context 扩展）
+- `packages/cli/src/app/index.tsx`（实现 `switchModelProfile` 与 `setApiKey` 并传入 router）
 
-新增测试：上述三个测试文件。
+新增测试：`packages/core/src/settings/models.test.ts`、`packages/core/src/settings/persist.test.ts`、`packages/cli/src/commands/router.test.ts`。
 
 不修改：`packages/sdk`（`streamChat` 接口不变，仍吃 `env.model/baseUrl/apiKey`）、`loader.ts`（加载逻辑不变）、`DEFAULT_SETTINGS`（默认不变）。
+
+## 11. `/config` 命令（配套实现）
+
+为让 §7 提示的 `/config set apiKey` 真正可用，本次顺带实现一个最小的 `/config` 命令，**仅支持 `apiKey` 一个键**。不做通用 key-value 框架，避免范围蔓延。
+
+### 11.1 语法
+
+```
+/config set apiKey <value>   设置 apiKey，回写 ~/.codedog/settings.json
+/config get apiKey          显示 apiKey 状态（configured / not set，不回显明文）
+/config                      打印可用子命令
+/config <其它>               unknown config command: <arg>
+```
+
+### 11.2 行为
+
+**`/config set apiKey <value>`**：
+1. 调用 `ctx.setApiKey(value)`，该回调在 `app/index.tsx` 里实现：
+   - `settingsRef.current.env.apiKey = value`
+   - 调用 `saveUserSettings(userSettingsPath, { env: { apiKey: value } })` 持久化
+   - 注意：`saveUserSettings` 的 `deepMerge` 会保留现有 `env.model`/`env.baseUrl`，只覆盖 `apiKey`
+2. 打印 `apiKey set and saved to ~/.codedog/settings.json`
+3. **不回显 value 明文**（避免进入终端历史/日志）
+
+**`/config get apiKey`**：
+- 若 `settingsRef.current.env.apiKey` 非空，打印 `apiKey: configured`
+- 否则打印 `apiKey: not set`
+- 不回显明文
+
+**`/config set apiKey`（缺 value）**：
+- 打印 `usage: /config set apiKey <value>` 并返回 `handled`
+
+**`/config set <otherKey> ...`**：
+- 打印 `only apiKey is supported in this version` 并返回 `handled`
+
+### 11.3 `CommandContext` 扩展
+
+```ts
+export interface CommandContext {
+  cwd: string;
+  model: string;
+  setModel: (m: string) => void;
+  switchModelProfile: (profile: ModelProfile) => { apiKeyMissing: boolean };
+  /** 设置 apiKey 并持久化到用户级 settings.json */
+  setApiKey: (value: string) => void;
+  /** 读取当前 apiKey（供 /config get 用，不回显明文，router 只判断空/非空） */
+  apiKey: string;
+  newConversation: () => void;
+  listSkills: () => void;
+  listSessions: () => Promise<void>;
+}
+```
+
+router 对 `/config` 的解析：拆出 `<subcommand>` 与 `<key>`，按 §11.2 分支处理。`/help` 文本新增 `/config set <key> <value>  set config (apiKey)` 一行。
+
+### 11.4 用户级 settings 路径
+
+`app/index.tsx` 在初始化时计算 `userSettingsPath = join(homedir(), '.codedog', 'settings.json')`，供 `switchModelProfile` 与 `setApiKey` 共用。不暴露为配置项。
