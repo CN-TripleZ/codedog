@@ -6,40 +6,35 @@ interface HeaderProps {
 }
 
 /**
- * 品牌 LOGO（ASCII art 小狗）+ 标题。
+ * codedog 字母艺术 LOGO（4 行高）。
  *
- * 在终端窗口顶部展示 codedog 品牌形象。
+ * 用 █ 块字符拼出 "codedog" 字样，紧凑适配终端宽度。
+ */
+const LOGO = ` ██████  ██   ██  ██████   ██████  ██   ██  █████
+██       ██   ██ ██       ██       ██   ██ ██   ██
+██       ███████ ██       ██       ███████ ███████
+ ██████  ██   ██  ██████   ██████  ██   ██ ██   ██`;
+
+/**
+ * 品牌 LOGO + 标题。
+ *
+ * 在终端窗口顶部展示 codedog 字母艺术 LOGO 与副标题。
  */
 export function Header({ model }: HeaderProps): React.ReactElement {
   return (
     <Box flexDirection="column" marginBottom={1}>
       <Box flexDirection="row">
-        <Box marginRight={1}>
+        <Box marginRight={2} flexShrink={0}>
           <Text color="cyan">{LOGO}</Text>
         </Box>
-        <Box flexDirection="column" justifyContent="center">
+        <Box flexDirection="column" justifyContent="center" flexShrink={0}>
           <Text bold color="cyan">
             codedog
           </Text>
-          <Text dimColor>Terminal-native AI coding assistant</Text>
+          <Text dimColor>Terminal AI coding assistant</Text>
         </Box>
       </Box>
       <Text dimColor>model: {model}</Text>
     </Box>
   );
 }
-
-/**
- * ASCII art 小狗 LOGO（6 行高）。
- *
- * 设计要点：
- * - 对称、紧凑，适合终端宽度
- * - 用 █ 块字符增强视觉重量感
- * - 保持 6 行高度避免占用过多垂直空间
- */
-const LOGO = `   ██████
-  ██░░░░██
- ██░░░░░░██   ░░░░░░░░░
- ██░░█░░░░██  ░░░░░░░░░░░
-  ██░░█░░██   ░░░░░░░░░
-   ██████`;
