@@ -2,7 +2,15 @@ import { describe, it, expect, vi, type Mock } from 'vitest';
 import { runCommand, type CommandContext } from './router.js';
 import { BUILTIN_MODEL_PROFILES, type ModelProfile } from '@codedog/core';
 
-type MockCtx = Omit<CommandContext, 'switchModelProfile' | 'setApiKey' | 'setModel' | 'newConversation' | 'listSkills' | 'listSessions'> & {
+type MockCtx = Omit<
+  CommandContext,
+  | 'switchModelProfile'
+  | 'setApiKey'
+  | 'setModel'
+  | 'newConversation'
+  | 'listSkills'
+  | 'listSessions'
+> & {
   switchModelProfile: Mock<(profile: ModelProfile) => { apiKeyMissing: boolean }>;
   setApiKey: Mock<(value: string) => void>;
   setModel: Mock<(m: string) => void>;
