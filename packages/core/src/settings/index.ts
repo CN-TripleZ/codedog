@@ -1,5 +1,8 @@
 import type { PermissionPolicy } from '../permissions/index.js';
 
+export * from './models.js';
+export * from './persist.js';
+
 /** 模型/API 环境配置 */
 export interface EnvConfig {
   model: string;
