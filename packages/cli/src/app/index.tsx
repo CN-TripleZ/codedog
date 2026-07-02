@@ -208,7 +208,7 @@ export function App(): React.ReactElement {
         listSessions: handleListSessions,
       });
       if (cmdResult.kind === 'exit') {
-        exit();
+        handleExit();
         return;
       }
       if (cmdResult.kind === 'resume') {
@@ -233,6 +233,18 @@ export function App(): React.ReactElement {
   const handleExit = useCallback(() => {
     abortRef.current?.abort();
     exit();
+    // Ink 的 exit() 只卸载 React，不关闭 stdin —— 手动清理让进程退出
+    const unmount = (globalThis as { __codedogUnmount?: () => void }).__codedogUnmount;
+    unmount?.();
+    try {
+      if (process.stdin.isTTY) {
+        process.stdin.setRawMode?.(false);
+      }
+      process.stdin.pause();
+    } catch {
+      // ignore
+    }
+    process.exit(0);
   }, [exit]);
 
   const handleAllow = useCallback(() => {
@@ -320,9 +332,42 @@ When you need to modify files, explain what you're doing then call the tool.`;
 }
 
 export function main(): void {
+  const wasRaw = process.stdin.isRaw ?? false;
   if (process.stdin.isTTY) {
     process.stdin.setRawMode?.(true);
   }
   process.stdin.resume();
-  render(React.createElement(App));
+
+  const cleanup = () => {
+    try {
+      if (process.stdin.isTTY) {
+        process.stdin.setRawMode?.(wasRaw);
+      }
+      process.stdin.pause();
+    } catch {
+      // ignore
+    }
+  };
+
+  // Ink 的 exit() 只卸载 React，不关闭 stdin —— 需手动清理才能让进程退出
+  process.on('exit', cleanup);
+  process.on('SIGINT', () => {
+    cleanup();
+    process.exit(0);
+  });
+  process.on('SIGTERM', () => {
+    cleanup();
+    process.exit(0);
+  });
+
+  const { unmount } = render(React.createElement(App));
+
+  // 兜底：若 React 卸载后进程仍未退出，强制退出
+  //（例如 stdin 残留 data 监听导致 process 不退出）
+  setTimeout(() => {
+    // no-op: 作为 watchdog 占位，实际退出由 exit() / 信号处理触发
+  }, 0).unref?.();
+
+  // 暴露 unmount 给 exit 回调使用（通过闭包）
+  (globalThis as { __codedogUnmount?: () => void }).__codedogUnmount = unmount;
 }
